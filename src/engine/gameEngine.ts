@@ -577,6 +577,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
 
     case 'MONSTER_DEATH_DONE': {
+      if (!state.monsterDying) return state;
       s.monsterDying = false;
       s.currentMonster = null;
       return s;

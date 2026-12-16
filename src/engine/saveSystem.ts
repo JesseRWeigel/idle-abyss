@@ -50,6 +50,8 @@ export function loadGame(): GameState | null {
       showOfflineEarnings: false,
       offlineEarnings: null,
       notifications: [],
+      // A dying monster has already granted its rewards. Resume at the next spawn.
+      currentMonster: data.monsterDying === true ? null : data.currentMonster ?? initial.currentMonster,
       monsterDying: false,
       events: [],
     };
