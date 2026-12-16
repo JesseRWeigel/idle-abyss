@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { GameState, GameAction } from '../engine/types';
 import { formatNumber, formatTime } from '../engine/format';
 import { calculatePrestigeShards } from '../data/prestige';
@@ -36,16 +37,31 @@ export function OfflineModal({ state, dispatch }: Props) {
 }
 
 export function PrestigeConfirmModal({ state, dispatch }: Props) {
-  if (!state.showPrestigeConfirm) return null;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (state.showPrestigeConfirm && !dialog.open) dialog.showModal();
+    if (!state.showPrestigeConfirm && dialog.open) dialog.close();
+  }, [state.showPrestigeConfirm]);
 
   const shards = calculatePrestigeShards(state);
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="prestige-confirm-title"
+      aria-describedby="prestige-confirm-description"
+      className="fixed inset-0 m-auto h-fit w-[calc(100%_-_2rem)] max-w-xs bg-transparent p-0 text-inherit backdrop:bg-black/70"
+      onCancel={event => {
+        event.preventDefault();
+        dispatch({ type: 'DISMISS_PRESTIGE_CONFIRM' });
+      }}
+    >
       <div className="bg-abyss-700 rounded-xl p-6 max-w-xs w-full border border-crystal-500/20 animate-slide-in text-center">
         <div className="text-4xl mb-3">🌀</div>
-        <div className="text-lg font-bold text-crystal-400 mb-1">Prestige?</div>
-        <div className="text-xs opacity-40 mb-4">
+        <h2 id="prestige-confirm-title" className="text-lg font-bold text-crystal-400 mb-1">Prestige?</h2>
+        <div id="prestige-confirm-description" className="text-xs opacity-40 mb-4">
           This will reset your floor progress, gold, hero levels, and equipment.
           <br />You keep: Abyss Shards, prestige upgrades, and achievements.
         </div>
@@ -69,7 +85,7 @@ export function PrestigeConfirmModal({ state, dispatch }: Props) {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
