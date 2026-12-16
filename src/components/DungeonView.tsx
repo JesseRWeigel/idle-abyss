@@ -60,15 +60,6 @@ export function DungeonView({ state, dispatch }: Props) {
     return () => clearTimeout(timer);
   }, [showCritFlash]);
 
-  // Handle monster death animation cleanup
-  useEffect(() => {
-    if (!state.monsterDying) return;
-    const timer = setTimeout(() => {
-      dispatch({ type: 'MONSTER_DEATH_DONE' });
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [state.monsterDying, dispatch]);
-
   const handleTap = useCallback(() => {
     if (state.monsterDying) return;
     dispatch({ type: 'TAP_MONSTER' });

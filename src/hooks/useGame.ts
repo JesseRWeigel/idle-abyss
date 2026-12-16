@@ -37,6 +37,13 @@ export function useGame() {
     return () => clearInterval(interval);
   }, []);
 
+  // Finish the transition even while the dungeon tab is unmounted.
+  useEffect(() => {
+    if (!state.monsterDying) return;
+    const timer = setTimeout(() => dispatch({ type: 'MONSTER_DEATH_DONE' }), 400);
+    return () => clearTimeout(timer);
+  }, [state.monsterDying]);
+
   // Auto-save
   useEffect(() => {
     const interval = setInterval(() => {
