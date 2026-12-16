@@ -1,5 +1,5 @@
-import { useReducer, useEffect, useRef, useCallback } from 'react';
-import { GameState, GameAction } from '../engine/types';
+import { useReducer, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { GameAction } from '../engine/types';
 import { gameReducer, createInitialState, calculateOfflineEarnings } from '../engine/gameEngine';
 import { saveGame, loadGame, SAVE_INTERVAL } from '../engine/saveSystem';
 
@@ -25,7 +25,9 @@ export function useGame() {
   });
 
   const stateRef = useRef(state);
-  stateRef.current = state;
+  useLayoutEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   // Game loop - 100ms tick
   useEffect(() => {
@@ -46,11 +48,15 @@ export function useGame() {
   // Save on page unload
   useEffect(() => {
     const handleUnload = () => saveGame(stateRef.current);
-    window.addEventListener('beforeunload', handleUnload);
-    document.addEventListener('visibilitychange', () => {
+    const handleVisibilityChange = () => {
       if (document.hidden) saveGame(stateRef.current);
-    });
-    return () => window.removeEventListener('beforeunload', handleUnload);
+    };
+    window.addEventListener('beforeunload', handleUnload);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', handleUnload);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, []);
 
   const act = useCallback((action: GameAction) => dispatch(action), []);
