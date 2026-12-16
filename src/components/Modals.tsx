@@ -9,30 +9,48 @@ interface Props {
 }
 
 export function OfflineModal({ state, dispatch }: Props) {
-  if (!state.showOfflineEarnings || !state.offlineEarnings) return null;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const earnings = state.showOfflineEarnings ? state.offlineEarnings : null;
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (earnings && !dialog.open) dialog.showModal();
+    if (!earnings && dialog.open) dialog.close();
+  }, [earnings]);
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="bg-abyss-700 rounded-xl p-6 max-w-xs w-full border border-crystal-500/20 animate-slide-in text-center">
-        <div className="text-4xl mb-3">🌙</div>
-        <div className="text-lg font-bold text-crystal-400 mb-1">Welcome Back!</div>
-        <div className="text-xs opacity-40 mb-4">
-          You were away for {formatTime(state.offlineEarnings.time)}
-        </div>
-        <div className="bg-white/5 rounded-lg p-3 mb-4">
-          <div className="text-2xl font-bold text-gold-400">
-            +{formatNumber(state.offlineEarnings.gold)} 💰
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="offline-earnings-title"
+      aria-describedby="offline-earnings-description"
+      className="fixed inset-0 m-auto h-fit w-[calc(100%_-_2rem)] max-w-xs bg-transparent p-0 text-inherit backdrop:bg-black/70"
+      onCancel={event => {
+        event.preventDefault();
+        dispatch({ type: 'DISMISS_OFFLINE' });
+      }}
+    >
+      {earnings && (
+        <div className="bg-abyss-700 rounded-xl p-6 max-w-xs w-full border border-crystal-500/20 animate-slide-in text-center">
+          <div className="text-4xl mb-3">🌙</div>
+          <h2 id="offline-earnings-title" className="text-lg font-bold text-crystal-400 mb-1">Welcome Back!</h2>
+          <div id="offline-earnings-description" className="text-xs opacity-40 mb-4">
+            You were away for {formatTime(earnings.time)}
           </div>
-          <div className="text-[10px] opacity-40 mt-1">Gold earned while offline</div>
+          <div className="bg-white/5 rounded-lg p-3 mb-4">
+            <div className="text-2xl font-bold text-gold-400">
+              +{formatNumber(earnings.gold)} 💰
+            </div>
+            <div className="text-[10px] opacity-40 mt-1">Gold earned while offline</div>
+          </div>
+          <button
+            className="w-full py-2.5 rounded-lg bg-crystal-500/30 text-crystal-400 font-medium text-sm border border-crystal-500/40 active:scale-95 transition-all"
+            onClick={() => dispatch({ type: 'DISMISS_OFFLINE' })}
+          >
+            Continue Adventure
+          </button>
         </div>
-        <button
-          className="w-full py-2.5 rounded-lg bg-crystal-500/30 text-crystal-400 font-medium text-sm border border-crystal-500/40 active:scale-95 transition-all"
-          onClick={() => dispatch({ type: 'DISMISS_OFFLINE' })}
-        >
-          Continue Adventure
-        </button>
-      </div>
-    </div>
+      )}
+    </dialog>
   );
 }
 
