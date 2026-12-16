@@ -12,6 +12,8 @@ export function saveGame(state: GameState): void {
       // Strip non-serializable and transient data
       combatLog: [],
       floatingNumbers: [],
+      showOfflineEarnings: false,
+      offlineEarnings: null,
       achievements: state.achievements.map(a => ({ id: a.id, unlocked: a.unlocked })),
       lastOnlineTime: Date.now(),
       lastSaveTime: Date.now(),
@@ -38,12 +40,15 @@ export function loadGame(): GameState | null {
       return { ...a, unlocked: saved?.unlocked ?? false };
     });
 
+    // Only a newly calculated away period should show an earnings notice.
     return {
       ...initial,
       ...data,
       achievements,
       combatLog: [],
       floatingNumbers: [],
+      showOfflineEarnings: false,
+      offlineEarnings: null,
       notifications: [],
       monsterDying: false,
       events: [],
