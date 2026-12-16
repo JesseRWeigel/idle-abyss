@@ -14,6 +14,7 @@ export function saveGame(state: GameState): void {
       floatingNumbers: [],
       showOfflineEarnings: false,
       offlineEarnings: null,
+      showPrestigeConfirm: false,
       achievements: state.achievements.map(a => ({ id: a.id, unlocked: a.unlocked })),
       lastOnlineTime: Date.now(),
       lastSaveTime: Date.now(),
@@ -40,7 +41,7 @@ export function loadGame(): GameState | null {
       return { ...a, unlocked: saved?.unlocked ?? false };
     });
 
-    // Only a newly calculated away period should show an earnings notice.
+    // Prompts belong to the current session, not to saved progress.
     return {
       ...initial,
       ...data,
@@ -49,6 +50,7 @@ export function loadGame(): GameState | null {
       floatingNumbers: [],
       showOfflineEarnings: false,
       offlineEarnings: null,
+      showPrestigeConfirm: false,
       notifications: [],
       // A dying monster has already granted its rewards. Resume at the next spawn.
       currentMonster: data.monsterDying === true ? null : data.currentMonster ?? initial.currentMonster,
