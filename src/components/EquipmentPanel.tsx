@@ -8,11 +8,12 @@ interface Props {
   dispatch: (action: GameAction) => void;
 }
 
-function ItemCard({ item, onAction, actionLabel, actionColor }: {
+function ItemCard({ item, onAction, actionLabel, actionColor, disabled = false }: {
   item: Equipment;
   onAction: () => void;
   actionLabel: string;
   actionColor: string;
+  disabled?: boolean;
 }) {
   const color = getRarityColor(item.rarity);
   return (
@@ -33,8 +34,9 @@ function ItemCard({ item, onAction, actionLabel, actionColor }: {
         {item.stats.critDamage && <span className="text-[9px] bg-gold-500/20 text-gold-400 px-1 rounded">+{(item.stats.critDamage * 100).toFixed(0)}% CDMG</span>}
       </div>
       <button
-        className={`w-full py-1 rounded text-[10px] font-medium transition-all active:scale-95`}
+        className={`w-full py-1 rounded text-[10px] font-medium transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50`}
         style={{ background: `${actionColor}20`, color: actionColor, borderColor: `${actionColor}40` }}
+        disabled={disabled}
         onClick={onAction}
       >
         {actionLabel}
@@ -47,6 +49,7 @@ export function EquipmentPanel({ state, dispatch }: Props) {
   const [selectedHero, setSelectedHero] = useState<string>(state.heroes.find(h => h.unlocked)?.id ?? '');
   const hero = state.heroes.find(h => h.id === selectedHero);
 
+  const inventoryFull = state.inventory.length >= 30;
   const unlockedHeroes = state.heroes.filter(h => h.unlocked);
 
   return (
@@ -72,6 +75,9 @@ export function EquipmentPanel({ state, dispatch }: Props) {
       {hero && (
         <div className="mb-3">
           <div className="text-[10px] opacity-40 mb-1 uppercase tracking-wider">Equipped</div>
+          {inventoryFull && Object.values(hero.equipment).some(Boolean) && (
+            <p className="mb-2 text-xs text-white/70">Make room in your inventory to unequip gear. You can still swap equipped gear.</p>
+          )}
           <div className="space-y-1">
             {(['weapon', 'armor', 'accessory'] as const).map(slot => {
               const item = hero.equipment[slot];
@@ -81,6 +87,7 @@ export function EquipmentPanel({ state, dispatch }: Props) {
                   item={item}
                   onAction={() => dispatch({ type: 'UNEQUIP_ITEM', heroId: hero.id, slot })}
                   actionLabel="Unequip"
+                  disabled={inventoryFull}
                   actionColor="#9ca3af"
                 />
               ) : (
