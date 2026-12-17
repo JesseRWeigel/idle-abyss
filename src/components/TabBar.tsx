@@ -15,7 +15,7 @@ const tabs: Array<{ id: GameState['activeTab']; emoji: string; label: string }> 
 
 export function TabBar({ state, dispatch }: Props) {
   return (
-    <div className="bg-abyss-800/80 backdrop-blur-sm border-t border-white/5 flex">
+    <nav aria-label="Game sections" className="bg-abyss-800/80 backdrop-blur-sm border-t border-white/5 flex">
       {tabs.map(tab => (
         <button
           key={tab.id}
@@ -24,12 +24,13 @@ export function TabBar({ state, dispatch }: Props) {
               ? 'tab-active text-crystal-400'
               : 'text-white/30 active:text-white/50'
           }`}
+          aria-current={state.activeTab === tab.id ? 'page' : undefined}
           onClick={() => dispatch({ type: 'SET_TAB', tab: tab.id })}
         >
-          <span className="text-base">{tab.emoji}</span>
+          <span aria-hidden="true" className="text-base">{tab.emoji}</span>
           <span className="text-[9px] font-medium">{tab.label}</span>
         </button>
       ))}
-    </div>
+    </nav>
   );
 }
