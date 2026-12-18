@@ -11,7 +11,7 @@ import { CombatLog } from './components/CombatLog';
 import { OfflineModal, PrestigeConfirmModal, NotificationToast } from './components/Modals';
 
 export default function App() {
-  const { state, dispatch } = useGame();
+  const { state, dispatch, saveFailed } = useGame();
 
   // Auto-dismiss notifications after 3 seconds
   useEffect(() => {
@@ -39,6 +39,9 @@ export default function App() {
   return (
     <div className="h-full flex flex-col bg-abyss-900 max-w-lg mx-auto">
       <TopBar state={state} />
+      <div role="status" className={saveFailed ? "bg-amber-950 px-3 py-2 text-sm text-amber-100" : "sr-only"}>
+        {saveFailed && "Progress couldn’t be saved. Keep this tab open; the game will try again automatically."}
+      </div>
       <div className="flex-1 overflow-hidden">
         {renderActiveTab()}
       </div>

@@ -5,7 +5,7 @@ import { createAchievements } from '../data/achievements';
 const SAVE_KEY = 'idle_abyss_save';
 const SAVE_INTERVAL = 30000; // 30 seconds
 
-export function saveGame(state: GameState): void {
+export function saveGame(state: GameState): boolean {
   try {
     const saveData = {
       ...state,
@@ -20,8 +20,10 @@ export function saveGame(state: GameState): void {
       lastSaveTime: Date.now(),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+    return true;
   } catch (e) {
     console.warn('Failed to save game:', e);
+    return false;
   }
 }
 
