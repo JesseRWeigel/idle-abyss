@@ -153,13 +153,13 @@ export function DungeonView({ state, dispatch }: Props) {
       </div>
 
       {/* Monster area — tappable */}
-      <div
-        className="flex-1 flex flex-col items-center justify-center w-full cursor-pointer active:scale-[0.97] transition-transform relative z-10"
-        onClick={handleTap}
-        role="button"
-        tabIndex={0}
-        aria-label="Tap to attack monster"
-      >
+      <div className="flex-1 flex flex-col items-center justify-center w-full active:scale-[0.97] transition-transform relative z-10">
+        <button
+          type="button"
+          aria-label="Tap to attack monster"
+          className="absolute inset-0 z-10 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-crystal-400"
+          onClick={handleTap}
+        />
         {monster && (
           <>
             {/* Monster name & level */}
