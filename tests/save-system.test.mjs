@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, test } from 'node:test';
+import { createServer } from 'vite';
+
+// Load the actual TypeScript engine and save module through Vite, without a browser
+// or additional test dependencies. A fresh in-memory save stands in for localStorage.
+let server, createInitialState, gameReducer, getMonstersPerFloor, spawnMonster, saveGame, loadGame;
+const storage = new Map();
+const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+before(async () => {
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem(key) { return storage.get(key) ?? null; },
+      setItem(key, value) { storage.set(key, String(value)); },
+    },
+  });
+  server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
+  ({ createInitialState, gameReducer } = await server.ssrLoadModule('/src/engine/gameEngine.ts'));
+  ({ getMonstersPerFloor, spawnMonster } = await server.ssrLoadModule('/src/data/monsters.ts'));
+  ({ saveGame, loadGame } = await server.ssrLoadModule('/src/engine/saveSystem.ts'));
+});
+after(async () => {
+  await server?.close();
+  if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+  else delete globalThis.localStorage;
+});
+beforeEach(() => storage.clear());
+
+function deadNormalMonster(floor, remaining) {
+  const state = createInitialState();
+  state.currentFloor = state.highestFloor = floor;
+  state.monstersOnFloor = getMonstersPerFloor(floor);
+  state.monstersRemainingOnFloor = remaining;
+  state.currentMonster = { ...spawnMonster(floor, false), hp: 0 };
+  return state;
+}
+
+const tick = state => gameReducer(state, { type: 'TICK', dt: 0 });
+const roundTrip = state => {
+  assert.equal(saveGame(state), true);
+  const restored = loadGame();
+  assert.ok(restored);
+  return restored;
+};
+
+test('reloading between the final ordinary kill and boss spawn does not substitute a floor-one enemy', () => {
+  const rewarded = tick(deadNormalMonster(20, 1));
+  assert.equal(rewarded.monsterDying, true);
+  assert.equal(rewarded.monstersRemainingOnFloor, 0);
+  const between = gameReducer(rewarded, { type: 'MONSTER_DEATH_DONE' });
+  assert.equal(between.currentMonster, null);
+  const restored = roundTrip(between);
+  assert.equal(restored.currentMonster, null);
+  const boss = tick(restored);
+  assert.equal(boss.currentFloor, 20);
+  assert.equal(boss.currentMonster?.isBoss, true);
+  assert.equal(boss.monstersRemainingOnFloor, -1);
+  assert.equal(boss.monstersKilled, rewarded.monstersKilled);
+  assert.equal(boss.gold, rewarded.gold);
+});
+
+test('an ordinary inter-spawn save resumes on the same higher floor without a phantom kill', () => {
+  const rewarded = tick(deadNormalMonster(20, 3));
+  const between = gameReducer(rewarded, { type: 'MONSTER_DEATH_DONE' });
+  const restored = roundTrip(between);
+  assert.equal(restored.currentMonster, null);
+  const next = tick(restored);
+  assert.equal(next.currentFloor, 20);
+  assert.equal(next.currentMonster?.isBoss, false);
+  assert.ok(next.currentMonster?.maxHp > 35, 'expected a floor-20 enemy, not a starting enemy');
+  assert.equal(next.monstersRemainingOnFloor, 2);
+  assert.equal(next.gold, rewarded.gold);
+  assert.equal(next.monstersKilled, rewarded.monstersKilled);
+});
+
+test('an already rewarded dying monster stays absent after loading', () => {
+  const rewarded = tick(deadNormalMonster(3, 1));
+  const restored = roundTrip(rewarded);
+  assert.equal(restored.currentMonster, null);
+  assert.equal(restored.monsterDying, false);
+  const next = tick(restored);
+  assert.equal(next.currentMonster?.isBoss, true);
+  assert.equal(next.monstersKilled, rewarded.monstersKilled);
+  assert.equal(next.gold, rewarded.gold);
+});
+
+test('active monster and boss phase survive an ordinary save', () => {
+  const state = createInitialState();
+  state.currentFloor = state.highestFloor = 20;
+  state.currentMonster = { ...spawnMonster(20, true), hp: 100 };
+  state.monstersRemainingOnFloor = -1;
+  const restored = roundTrip(state);
+  assert.deepEqual(restored.currentMonster, state.currentMonster);
+  assert.equal(restored.monstersRemainingOnFloor, -1);
+});
+
+test('a stranded boss-phase save with no monster can recover without changing rewards or floor', () => {
+  // Earlier versions could leave this impossible phase after loading a floor-one
+  // enemy at the boss boundary and rewarding it as a normal monster.
+  const state = createInitialState();
+  state.currentFloor = state.highestFloor = 20;
+  state.monstersOnFloor = getMonstersPerFloor(20);
+  state.monstersRemainingOnFloor = -1;
+  state.currentMonster = null;
+  state.gold = state.totalGold = 123;
+  // These already-earned milestones are not part of the recovery.
+  for (const achievement of state.achievements) achievement.unlocked = achievement.condition(state);
+  const restored = roundTrip(state);
+  assert.equal(restored.currentMonster, null);
+  assert.equal(restored.monstersRemainingOnFloor, 0);
+  const next = tick(restored);
+  assert.equal(next.currentMonster?.isBoss, true);
+  assert.equal(next.currentFloor, 20);
+  assert.equal(next.monstersKilled, 0);
+  assert.equal(next.gold, 123);
+});
+
+
+test('a legacy phantom ordinary monster at the boss boundary is discarded without a reward', () => {
+  for (const remaining of [0, -1]) {
+    const state = createInitialState();
+    state.currentFloor = state.highestFloor = 20;
+    state.monstersOnFloor = getMonstersPerFloor(20);
+    state.monstersRemainingOnFloor = remaining;
+    // The old loader inserted its initial floor-one monster at this boundary.
+    state.currentMonster = { ...spawnMonster(1, false), hp: 1 };
+    state.gold = state.totalGold = 123;
+    for (const achievement of state.achievements) achievement.unlocked = achievement.condition(state);
+    const restored = roundTrip(state);
+    assert.equal(restored.currentMonster, null);
+    assert.equal(restored.monstersRemainingOnFloor, 0);
+    const next = tick(restored);
+    assert.equal(next.currentMonster?.isBoss, true);
+    assert.equal(next.monstersKilled, 0);
+    assert.equal(next.gold, 123);
+  }
+});
+
+test('a legacy save without the monster field spawns at the saved floor', () => {
+  const state = createInitialState();
+  state.currentFloor = state.highestFloor = 20;
+  state.monstersOnFloor = getMonstersPerFloor(20);
+  state.monstersRemainingOnFloor = 2;
+  assert.equal(saveGame(state), true);
+  const data = JSON.parse(storage.get('idle_abyss_save'));
+  delete data.currentMonster;
+  storage.set('idle_abyss_save', JSON.stringify(data));
+  const restored = loadGame();
+  assert.equal(restored.currentMonster, null);
+  const next = tick(restored);
+  assert.equal(next.currentFloor, 20);
+  assert.ok(next.currentMonster?.maxHp > 35);
+  assert.equal(next.monstersRemainingOnFloor, 2);
+});
