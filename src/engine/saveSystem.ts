@@ -43,6 +43,14 @@ export function loadGame(): GameState | null {
       return { ...a, unlocked: saved?.unlocked ?? false };
     });
 
+    // A null monster is a valid saved transition between encounters. Let the
+    // next engine tick spawn at the saved floor, not createInitialState's floor 1.
+    const remaining = data.monstersRemainingOnFloor ?? initial.monstersRemainingOnFloor;
+    const savedMonster = data.monsterDying === true ? null : data.currentMonster ?? null;
+    // Earlier saves can contain the phantom ordinary monster at the boss
+    // boundary instead of an empty transition. It must not earn another reward.
+    const currentMonster = remaining <= 0 && savedMonster?.isBoss === false ? null : savedMonster;
+
     // Prompts belong to the current session, not to saved progress.
     return {
       ...initial,
@@ -55,7 +63,10 @@ export function loadGame(): GameState | null {
       showPrestigeConfirm: false,
       notifications: [],
       // A dying monster has already granted its rewards. Resume at the next spawn.
-      currentMonster: data.monsterDying === true ? null : data.currentMonster ?? initial.currentMonster,
+      currentMonster,
+      // A boss-active flag without a monster cannot advance. Recover older
+      // saves stranded by the previous null-monster fallback at the boundary.
+      monstersRemainingOnFloor: currentMonster === null && remaining < 0 ? 0 : remaining,
       monsterDying: false,
       events: [],
     };
