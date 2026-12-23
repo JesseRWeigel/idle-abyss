@@ -128,6 +128,17 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const now = Date.now();
       s.floatingNumbers = s.floatingNumbers.filter(f => now - f.timestamp < 1000);
 
+      // Cooldowns measure game time, independent of party membership or enemy
+      // transitions. The hero panel allows skills for any unlocked hero.
+      for (const hero of s.heroes) {
+        if (!hero.unlocked) continue;
+        for (const skill of hero.skills) {
+          if (skill.currentCooldown > 0) {
+            skill.currentCooldown = Math.max(0, skill.currentCooldown - dt);
+          }
+        }
+      }
+
       // If monster is in death animation, skip combat and wait
       if (s.monsterDying) {
         return s;
@@ -187,12 +198,6 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           }
         }
 
-        // Skill cooldown
-        for (const skill of hero.skills) {
-          if (skill.currentCooldown > 0) {
-            skill.currentCooldown = Math.max(0, skill.currentCooldown - dt);
-          }
-        }
       }
 
       // Monster attacks heroes back (damage their HP for healing mechanic)

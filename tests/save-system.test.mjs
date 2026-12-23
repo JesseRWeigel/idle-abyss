@@ -153,3 +153,46 @@ test('a legacy save without the monster field spawns at the saved floor', () => 
   assert.ok(next.currentMonster?.maxHp > 35);
   assert.equal(next.monstersRemainingOnFloor, 2);
 });
+
+test('used hero skills recover while the hero is benched and can be used again', () => {
+  const state = createInitialState();
+  state.currentMonster.hp = 1000;
+  state.currentMonster.maxHp = 1000;
+  const used = gameReducer(state, { type: 'USE_SKILL', heroId: 'knight', skillId: 'shield_bash' });
+  const bench = gameReducer(used, { type: 'SET_ACTIVE_HERO', heroId: 'knight', active: false });
+  assert.equal(bench.heroes[0].skills[0].currentCooldown, 8);
+  const partiallyReady = gameReducer(bench, { type: 'TICK', dt: 2000 });
+  assert.equal(partiallyReady.heroes[0].skills[0].currentCooldown, 6);
+  const ready = gameReducer(partiallyReady, { type: 'TICK', dt: 6000 });
+  assert.equal(ready.heroes[0].skills[0].currentCooldown, 0);
+  assert.equal(ready.currentMonster.hp, used.currentMonster.hp);
+  const usedAgain = gameReducer(ready, { type: 'USE_SKILL', heroId: 'knight', skillId: 'shield_bash' });
+  assert.ok(usedAgain.currentMonster.hp < ready.currentMonster.hp);
+  assert.equal(usedAgain.heroes[0].skills[0].currentCooldown, 8);
+});
+
+test('unlocked skill cooldowns continue during the monster death transition', () => {
+  const state = createInitialState();
+  state.monsterDying = true;
+  state.currentMonster.hp = 0;
+  state.heroes[0].skills[0].currentCooldown = 2;
+  const next = gameReducer(state, { type: 'TICK', dt: 500 });
+  assert.equal(next.heroes[0].skills[0].currentCooldown, 1.5);
+  assert.equal(next.monstersKilled, state.monstersKilled);
+  assert.equal(next.gold, state.gold);
+  assert.equal(next.monsterDying, true);
+  assert.equal(state.heroes[0].skills[0].currentCooldown, 2);
+});
+
+test('skill cooldowns keep ticking once each even if a teammate kills before they attack', () => {
+  const state = createInitialState();
+  state.heroes[1].unlocked = true;
+  state.activeHeroIds.push(state.heroes[1].id);
+  state.heroes[0].skills[0].currentCooldown = 1;
+  state.heroes[1].skills[0].currentCooldown = 1;
+  state.currentMonster.hp = 0;
+  const next = gameReducer(state, { type: 'TICK', dt: 500 });
+  assert.equal(next.heroes[0].skills[0].currentCooldown, 0.5);
+  assert.equal(next.heroes[1].skills[0].currentCooldown, 0.5);
+  assert.equal(next.monstersKilled, 1);
+});
