@@ -5,21 +5,26 @@ import { createAchievements } from '../data/achievements';
 const SAVE_KEY = 'idle_abyss_save';
 const SAVE_INTERVAL = 30000; // 30 seconds
 
+function serializeGame(state: GameState): string {
+  const now = Date.now();
+  const saveData = {
+    ...state,
+    // Strip non-serializable and transient data
+    combatLog: [],
+    floatingNumbers: [],
+    showOfflineEarnings: false,
+    offlineEarnings: null,
+    showPrestigeConfirm: false,
+    achievements: state.achievements.map(a => ({ id: a.id, unlocked: a.unlocked })),
+    lastOnlineTime: now,
+    lastSaveTime: now,
+  };
+  return JSON.stringify(saveData);
+}
+
 export function saveGame(state: GameState): boolean {
   try {
-    const saveData = {
-      ...state,
-      // Strip non-serializable and transient data
-      combatLog: [],
-      floatingNumbers: [],
-      showOfflineEarnings: false,
-      offlineEarnings: null,
-      showPrestigeConfirm: false,
-      achievements: state.achievements.map(a => ({ id: a.id, unlocked: a.unlocked })),
-      lastOnlineTime: Date.now(),
-      lastSaveTime: Date.now(),
-    };
-    localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+    localStorage.setItem(SAVE_KEY, serializeGame(state));
     return true;
   } catch (e) {
     console.warn('Failed to save game:', e);
@@ -27,9 +32,8 @@ export function saveGame(state: GameState): boolean {
   }
 }
 
-export function loadGame(): GameState | null {
+function restoreGame(raw: string | null): GameState | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
 
     const data = JSON.parse(raw);
@@ -76,6 +80,65 @@ export function loadGame(): GameState | null {
   }
 }
 
+export function loadGame(): GameState | null {
+  try {
+    return restoreGame(localStorage.getItem(SAVE_KEY));
+  } catch (e) {
+    console.warn('Failed to read save:', e);
+    return null;
+  }
+}
+
+export type SaveResult = 'saved' | 'failed' | 'conflict';
+
+// Each mounted game owns the exact bytes it loaded or most recently saved.
+// A different tab can advance those bytes. Never let this stale session replace
+// them on its next autosave, visibility change or unload.
+export function createSaveSession() {
+  let expectedRaw: string | null | undefined;
+  try {
+    expectedRaw = localStorage.getItem(SAVE_KEY);
+  } catch (e) {
+    console.warn('Failed to read save:', e);
+  }
+  const loaded = restoreGame(expectedRaw ?? null);
+  let conflicted = false;
+
+  const checkRaw = (raw: string | null): boolean => {
+    if (expectedRaw === undefined && raw === null) {
+      // Storage was unavailable on startup, but is now known to be empty.
+      expectedRaw = null;
+    }
+    if (raw !== expectedRaw) conflicted = true;
+    return conflicted;
+  };
+
+  return {
+    loaded,
+    hasConflict(): boolean {
+      if (conflicted) return true;
+      try {
+        return checkRaw(localStorage.getItem(SAVE_KEY));
+      } catch {
+        return false; // A temporary read failure is not proof of a conflict.
+      }
+    },
+    save(state: GameState): SaveResult {
+      if (conflicted) return 'conflict';
+      try {
+        if (checkRaw(localStorage.getItem(SAVE_KEY))) return 'conflict';
+        const raw = serializeGame(state);
+        localStorage.setItem(SAVE_KEY, raw);
+        expectedRaw = raw;
+        return 'saved';
+      } catch (e) {
+        console.warn('Failed to save game:', e);
+        return 'failed';
+      }
+    },
+  };
+}
+
 export function deleteSave(): void {
   localStorage.removeItem(SAVE_KEY);
 }
@@ -84,4 +147,4 @@ export function hasSave(): boolean {
   return localStorage.getItem(SAVE_KEY) !== null;
 }
 
-export { SAVE_INTERVAL };
+export { SAVE_INTERVAL, SAVE_KEY };

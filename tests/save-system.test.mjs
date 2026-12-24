@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 
 // Load the actual TypeScript engine and save module through Vite, without a browser
 // or additional test dependencies. A fresh in-memory save stands in for localStorage.
-let server, createInitialState, gameReducer, getMonstersPerFloor, spawnMonster, saveGame, loadGame;
+let server, createInitialState, gameReducer, getMonstersPerFloor, spawnMonster, saveGame, loadGame, createSaveSession;
 const storage = new Map();
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 before(async () => {
@@ -18,7 +18,7 @@ before(async () => {
   server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
   ({ createInitialState, gameReducer } = await server.ssrLoadModule('/src/engine/gameEngine.ts'));
   ({ getMonstersPerFloor, spawnMonster } = await server.ssrLoadModule('/src/data/monsters.ts'));
-  ({ saveGame, loadGame } = await server.ssrLoadModule('/src/engine/saveSystem.ts'));
+  ({ saveGame, loadGame, createSaveSession } = await server.ssrLoadModule('/src/engine/saveSystem.ts'));
 });
 after(async () => {
   await server?.close();
@@ -297,4 +297,82 @@ test('a skill cannot spend its cooldown on a monster that has already been defea
     assert.equal(used.heroes[0].skills[0].currentCooldown, 8);
     assert.ok(used.currentMonster.hp < next.currentMonster.hp);
   }
+});
+
+test('a stale game session cannot overwrite progress saved by another tab', () => {
+  const state = createInitialState();
+  state.gold = 100;
+  assert.equal(saveGame(state), true);
+  const first = createSaveSession();
+  const second = createSaveSession();
+
+  assert.equal(first.loaded.gold, 100);
+  assert.equal(second.loaded.gold, 100);
+  const upgraded = gameReducer(gameReducer(first.loaded, { type: 'UPGRADE_HERO', heroId: 'knight' }), { type: 'UPGRADE_HERO', heroId: 'knight' });
+  assert.equal(first.save(upgraded), 'saved');
+  const newer = storage.get('idle_abyss_save');
+
+  assert.equal(second.hasConflict(), true);
+  assert.equal(second.save(second.loaded), 'conflict');
+  assert.equal(storage.get('idle_abyss_save'), newer);
+
+  // Reopening starts from the preserved progress, transfers the write token,
+  // and lets the player continue normally.
+  const reopened = createSaveSession();
+  assert.equal(reopened.loaded.gold, 78);
+  assert.equal(reopened.loaded.heroes[0].level, 3);
+  const next = gameReducer(reopened.loaded, { type: 'UPGRADE_HERO', heroId: 'knight' });
+  assert.equal(reopened.save(next), 'saved');
+  assert.equal(first.save(upgraded), 'conflict', 'guard even without a storage event');
+  assert.equal(loadGame().heroes[0].level, 4);
+  assert.equal(loadGame().gold, 63);
+});
+
+test('two sessions initially opened without a save cannot overwrite the first save', () => {
+  const first = createSaveSession();
+  const second = createSaveSession();
+  assert.equal(first.loaded, null);
+  assert.equal(second.loaded, null);
+  const state = createInitialState();
+  state.gold = 99;
+  assert.equal(first.save(state), 'saved');
+  assert.equal(second.save(createInitialState()), 'conflict');
+  assert.equal(loadGame().gold, 99);
+});
+
+test('storage failures remain retryable, but a recovered read cannot overwrite an existing unknown save', () => {
+  const state = createInitialState();
+  state.gold = 80;
+  assert.equal(saveGame(state), true);
+  const session = createSaveSession();
+  const setItem = localStorage.setItem;
+  try {
+    localStorage.setItem = () => { throw new Error('quota'); };
+    assert.equal(session.save({ ...state, gold: 70 }), 'failed');
+    assert.equal(loadGame().gold, 80);
+  } finally {
+    localStorage.setItem = setItem;
+  }
+  assert.equal(session.save({ ...state, gold: 70 }), 'saved');
+  assert.equal(session.save({ ...state, gold: 60 }), 'saved');
+  const getItem = localStorage.getItem;
+  let unknown;
+  try {
+    localStorage.getItem = () => { throw new Error('unavailable'); };
+    unknown = createSaveSession();
+    assert.equal(unknown.loaded, null);
+    assert.equal(unknown.save(createInitialState()), 'failed');
+  } finally {
+    localStorage.getItem = getItem;
+  }
+  assert.equal(unknown.save(createInitialState()), 'conflict');
+  assert.equal(loadGame().gold, 60);
+});
+
+test('external removal is not undone by a stale session', () => {
+  assert.equal(saveGame(createInitialState()), true);
+  const session = createSaveSession();
+  storage.clear();
+  assert.equal(session.save(session.loaded), 'conflict');
+  assert.equal(storage.get('idle_abyss_save'), undefined);
 });
