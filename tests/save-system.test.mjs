@@ -263,3 +263,22 @@ test('default auto-advance and legacy saves without the preference still advance
   assert.equal(restored.autoProgressEnabled, true);
   assert.equal(tick(restored).currentFloor, 21);
 });
+
+test('Dimensional Skip starts two floors beyond the normal starting floor per upgrade level', () => {
+  for (const level of [0, 1, 3, 10]) {
+    const state = bossAtFloor(10);
+    state.prestigeUpgrades.find(u => u.id === 'start_floor').currentLevel = level;
+    const reset = gameReducer(state, { type: 'PRESTIGE' });
+    const expected = 1 + 2 * level;
+    assert.equal(reset.currentFloor, expected);
+    assert.equal(reset.highestFloor, Math.max(10, expected));
+    assert.equal(reset.monstersOnFloor, getMonstersPerFloor(expected));
+    assert.equal(reset.monstersRemainingOnFloor, getMonstersPerFloor(expected));
+    assert.equal(reset.currentMonster.isBoss, false);
+    assert.equal(reset.prestigeCount, 1);
+    const restored = roundTrip(reset);
+    assert.equal(restored.currentFloor, expected);
+    assert.equal(restored.highestFloor, reset.highestFloor);
+    assert.deepEqual(restored.currentMonster, reset.currentMonster);
+  }
+});
