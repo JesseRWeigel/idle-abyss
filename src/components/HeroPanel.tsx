@@ -1,6 +1,6 @@
 import { GameState, GameAction, Hero } from '../engine/types';
 import { formatNumber, getClassColor } from '../engine/format';
-import { getHeroUpgradeCost, getHeroStats } from '../engine/gameEngine';
+import { getHeroUpgradeCost, getHeroStats, hasLivingMonster } from '../engine/gameEngine';
 import { getHeroUnlockCost } from '../data/heroes';
 
 interface Props {
@@ -104,7 +104,7 @@ function HeroCard({ hero, state, dispatch }: { hero: Hero; state: GameState; dis
       {/* Skills */}
       <div className="flex gap-1 mb-2">
         {hero.skills.map(skill => {
-          const available = hero.level >= skill.unlockLevel && skill.currentCooldown <= 0;
+          const available = hero.level >= skill.unlockLevel && skill.currentCooldown <= 0 && hasLivingMonster(state);
           const locked = hero.level < skill.unlockLevel;
           return (
             <button
@@ -118,7 +118,7 @@ function HeroCard({ hero, state, dispatch }: { hero: Hero; state: GameState; dis
               }`}
               onClick={() => available && dispatch({ type: 'USE_SKILL', heroId: hero.id, skillId: skill.id })}
               disabled={!available}
-              title={`${skill.name}: ${skill.description}${locked ? ` (Unlock at Lv.${skill.unlockLevel})` : ''}`}
+              title={`${skill.name}: ${skill.description}${locked ? ` (Unlock at Lv.${skill.unlockLevel})` : !hasLivingMonster(state) ? ' (Waiting for next enemy)' : ''}`}
             >
               {locked ? `🔒 Lv${skill.unlockLevel}` : skill.currentCooldown > 0 ? `${Math.ceil(skill.currentCooldown)}s` : skill.name}
             </button>
