@@ -569,11 +569,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
       // Apply start bonuses
       const startGold = getPrestigeFlat(s.prestigeUpgrades, 'startGold');
-      const startFloor = Math.floor(getPrestigeFlat(s.prestigeUpgrades, 'startFloor'));
+      // Dimensional Skip adds floors to the ordinary starting floor (1).
+      const startFloor = fresh.currentFloor + Math.floor(getPrestigeFlat(s.prestigeUpgrades, 'startFloor'));
 
       s.gold = startGold;
       if (startFloor > 1) {
         s.currentFloor = startFloor;
+        s.highestFloor = Math.max(s.highestFloor, startFloor);
         s.monstersOnFloor = getMonstersPerFloor(startFloor);
         s.monstersRemainingOnFloor = s.monstersOnFloor;
         s.currentMonster = spawnMonster(startFloor, false);
