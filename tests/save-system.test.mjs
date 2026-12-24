@@ -282,3 +282,19 @@ test('Dimensional Skip starts two floors beyond the normal starting floor per up
     assert.deepEqual(restored.currentMonster, reset.currentMonster);
   }
 });
+
+test('a skill cannot spend its cooldown on a monster that has already been defeated', () => {
+  for (const monsterDying of [false, true]) {
+    const state = createInitialState();
+    state.currentMonster.hp = 0;
+    state.monsterDying = monsterDying;
+    const attempted = gameReducer(state, { type: 'USE_SKILL', heroId: 'knight', skillId: 'shield_bash' });
+    assert.equal(attempted.heroes[0].skills[0].currentCooldown, 0);
+    assert.equal(attempted.currentMonster.hp, 0);
+    assert.equal(attempted.combatLog.length, state.combatLog.length);
+    const next = { ...attempted, monsterDying: false, currentMonster: { ...spawnMonster(1, false), hp: 1000 } };
+    const used = gameReducer(next, { type: 'USE_SKILL', heroId: 'knight', skillId: 'shield_bash' });
+    assert.equal(used.heroes[0].skills[0].currentCooldown, 8);
+    assert.ok(used.currentMonster.hp < next.currentMonster.hp);
+  }
+});

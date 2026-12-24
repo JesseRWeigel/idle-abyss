@@ -106,6 +106,10 @@ export function createInitialState(): GameState {
   return state;
 }
 
+export function hasLivingMonster(state: GameState): boolean {
+  return !state.monsterDying && state.currentMonster !== null && state.currentMonster.hp > 0;
+}
+
 export function gameReducer(state: GameState, action: GameAction): GameState {
   // Clone state for immutability
   const s = { ...state };
@@ -486,7 +490,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
     case 'USE_SKILL': {
       const hero = s.heroes.find(h => h.id === action.heroId);
-      if (!hero || !s.currentMonster) return s;
+      if (!hero || !hero.unlocked || !s.currentMonster || !hasLivingMonster(s)) return s;
 
       const skill = hero.skills.find(sk => sk.id === action.skillId);
       if (!skill || skill.currentCooldown > 0 || hero.level < skill.unlockLevel) return s;
