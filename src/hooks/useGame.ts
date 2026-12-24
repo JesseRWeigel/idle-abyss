@@ -1,11 +1,11 @@
 import { useReducer, useEffect, useLayoutEffect, useRef, useCallback, useState } from 'react';
 import { GameAction } from '../engine/types';
 import { gameReducer, createInitialState, calculateOfflineEarnings } from '../engine/gameEngine';
-import { saveGame, loadGame, SAVE_INTERVAL } from '../engine/saveSystem';
+import { createSaveSession, SAVE_INTERVAL, SAVE_KEY, type SaveResult } from '../engine/saveSystem';
 
 export function useGame() {
-  const [state, dispatch] = useReducer(gameReducer, null, () => {
-    const saved = loadGame();
+  const [saveSession] = useState(createSaveSession);
+  const [state, dispatch] = useReducer(gameReducer, saveSession.loaded, saved => {
     if (saved) {
       // Calculate offline earnings
       const offline = calculateOfflineEarnings(saved);
@@ -24,11 +24,11 @@ export function useGame() {
     return createInitialState();
   });
 
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveResult>('saved');
   const stateRef = useRef(state);
   const retrySave = useCallback(() => {
-    setSaveFailed(!saveGame(stateRef.current));
-  }, []);
+    setSaveStatus(saveSession.save(stateRef.current));
+  }, [saveSession]);
   useLayoutEffect(() => {
     stateRef.current = state;
   }, [state]);
@@ -56,19 +56,27 @@ export function useGame() {
 
   // Save on page unload
   useEffect(() => {
-    const handleUnload = () => saveGame(stateRef.current);
+    const handleUnload = () => saveSession.save(stateRef.current);
     const handleVisibilityChange = () => {
       if (document.hidden) retrySave();
     };
+    const handleStorage = (event?: StorageEvent) => {
+      if (event && event.key !== SAVE_KEY && event.key !== null) return;
+      if (saveSession.hasConflict()) setSaveStatus('conflict');
+    };
     window.addEventListener('beforeunload', handleUnload);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('storage', handleStorage);
+    // Cover a write between opening the save session and installing the listener.
+    handleStorage();
     return () => {
       window.removeEventListener('beforeunload', handleUnload);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('storage', handleStorage);
     };
-  }, [retrySave]);
+  }, [retrySave, saveSession]);
 
   const act = useCallback((action: GameAction) => dispatch(action), []);
 
-  return { state, dispatch: act, saveFailed };
+  return { state, dispatch: act, saveStatus };
 }
