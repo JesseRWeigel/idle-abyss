@@ -257,12 +257,17 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           s.bossesKilled++;
           addLog(s, `👑 BOSS DEFEATED: ${monster.name}! +${goldEarned}g`, 'kill');
 
-          // Advance floor
-          s.currentFloor++;
-          s.highestFloor = Math.max(s.highestFloor, s.currentFloor);
+          // Advance only when requested. Farming restarts the full same-floor
+          // encounter cycle; the boss reward above is still granted just once.
+          if (s.autoProgressEnabled) {
+            s.currentFloor++;
+            s.highestFloor = Math.max(s.highestFloor, s.currentFloor);
+            addLog(s, `📍 Entered Floor ${s.currentFloor}`, 'boss');
+          } else {
+            addLog(s, `↻ Farming Floor ${s.currentFloor}`, 'boss');
+          }
           s.monstersOnFloor = getMonstersPerFloor(s.currentFloor);
           s.monstersRemainingOnFloor = s.monstersOnFloor;
-          addLog(s, `📍 Entered Floor ${s.currentFloor}`, 'boss');
         } else {
           s.monstersRemainingOnFloor--;
         }

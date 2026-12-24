@@ -121,6 +121,23 @@ export function DungeonView({ state, dispatch }: Props) {
             }}
           />
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mt-2">
+          <button
+            type="button"
+            aria-label="Auto-Advance"
+            aria-pressed={state.autoProgressEnabled}
+            aria-describedby="auto-advance-hint"
+            className={`min-h-8 rounded px-2 py-1 text-xs font-medium border focus-visible:outline-2 focus-visible:outline-crystal-400 ${state.autoProgressEnabled
+              ? 'bg-crystal-500/20 text-crystal-400 border-crystal-500/30'
+              : 'bg-white/5 text-white/70 border-white/15'}`}
+            onClick={() => dispatch({ type: 'TOGGLE_AUTO_PROGRESS' })}
+          >
+            Auto-Advance: {state.autoProgressEnabled ? 'On' : 'Off'}
+          </button>
+          <span id="auto-advance-hint" className="text-xs text-white/60">
+            {state.autoProgressEnabled ? 'Next floor after boss' : 'Repeat this floor after boss'}
+          </span>
+        </div>
       </div>
 
       {/* Hero party display */}

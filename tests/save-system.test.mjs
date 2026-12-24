@@ -196,3 +196,70 @@ test('skill cooldowns keep ticking once each even if a teammate kills before the
   assert.equal(next.heroes[1].skills[0].currentCooldown, 0.5);
   assert.equal(next.monstersKilled, 1);
 });
+
+function bossAtFloor(floor) {
+  const state = createInitialState();
+  state.currentFloor = state.highestFloor = floor;
+  state.monstersOnFloor = getMonstersPerFloor(floor);
+  state.monstersRemainingOnFloor = -1;
+  state.currentMonster = { ...spawnMonster(floor, true), hp: 0 };
+  // Avoid unrelated achievement rewards in the comparison.
+  for (const achievement of state.achievements) achievement.unlocked = true;
+  return state;
+}
+
+test('turning off auto-advance repeats the completed floor and grants its boss reward exactly once', () => {
+  const state = bossAtFloor(20);
+  const farming = gameReducer(state, { type: 'TOGGLE_AUTO_PROGRESS' });
+  assert.equal(farming.autoProgressEnabled, false);
+
+  const rewarded = tick(farming);
+  assert.equal(rewarded.currentFloor, 20);
+  assert.equal(rewarded.highestFloor, 20);
+  assert.equal(rewarded.bossesKilled, 1);
+  assert.equal(rewarded.monstersKilled, 1);
+  assert.equal(rewarded.monstersRemainingOnFloor, getMonstersPerFloor(20));
+  assert.equal(rewarded.gold, state.currentMonster.goldReward);
+  const restored = roundTrip(rewarded);
+  assert.equal(restored.autoProgressEnabled, false);
+  const next = tick(restored);
+  assert.equal(next.currentFloor, 20);
+  assert.equal(next.currentMonster?.isBoss, false);
+  assert.equal(next.bossesKilled, 1);
+  assert.equal(next.monstersKilled, 1);
+  assert.equal(next.gold, rewarded.gold);
+});
+
+test('turning auto-advance back on advances only when the next boss is defeated', () => {
+  const state = bossAtFloor(20);
+  const farming = gameReducer(state, { type: 'TOGGLE_AUTO_PROGRESS' });
+  const repeat = tick(farming);
+  assert.equal(repeat.currentFloor, 20);
+  const between = gameReducer(repeat, { type: 'MONSTER_DEATH_DONE' });
+  const resumed = gameReducer(between, { type: 'TOGGLE_AUTO_PROGRESS' });
+  assert.equal(resumed.currentFloor, 20);
+  assert.equal(resumed.autoProgressEnabled, true);
+
+  const onNextBoss = { ...resumed, currentMonster: { ...spawnMonster(20, true), hp: 0 }, monstersRemainingOnFloor: -1 };
+  const next = tick(onNextBoss);
+  assert.equal(next.currentFloor, 21);
+  assert.equal(next.highestFloor, 21);
+  assert.equal(next.monstersRemainingOnFloor, getMonstersPerFloor(21));
+  assert.equal(next.bossesKilled, 2);
+});
+
+test('default auto-advance and legacy saves without the preference still advance floors', () => {
+  const state = bossAtFloor(20);
+  assert.equal(state.autoProgressEnabled, true);
+  const next = tick(state);
+  assert.equal(next.currentFloor, 21);
+  assert.equal(next.highestFloor, 21);
+
+  assert.equal(saveGame(state), true);
+  const data = JSON.parse(storage.get('idle_abyss_save'));
+  delete data.autoProgressEnabled;
+  storage.set('idle_abyss_save', JSON.stringify(data));
+  const restored = loadGame();
+  assert.equal(restored.autoProgressEnabled, true);
+  assert.equal(tick(restored).currentFloor, 21);
+});
