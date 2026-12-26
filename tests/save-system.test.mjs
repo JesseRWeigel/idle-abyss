@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { createServer } from 'vite';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 // Load the actual TypeScript engine and save module through Vite, without a browser
 // or additional test dependencies. A fresh in-memory save stands in for localStorage.
+let PrestigePanel;
 let server, createInitialState, gameReducer, getMonstersPerFloor, spawnMonster, saveGame, loadGame, createSaveSession;
 const storage = new Map();
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -16,6 +19,7 @@ before(async () => {
     },
   });
   server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
+  ({ PrestigePanel } = await server.ssrLoadModule('/src/components/PrestigePanel.tsx'));
   ({ createInitialState, gameReducer } = await server.ssrLoadModule('/src/engine/gameEngine.ts'));
   ({ getMonstersPerFloor, spawnMonster } = await server.ssrLoadModule('/src/data/monsters.ts'));
   ({ saveGame, loadGame, createSaveSession } = await server.ssrLoadModule('/src/engine/saveSystem.ts'));
@@ -267,6 +271,7 @@ test('default auto-advance and legacy saves without the preference still advance
 test('Dimensional Skip starts two floors beyond the normal starting floor per upgrade level', () => {
   for (const level of [0, 1, 3, 10]) {
     const state = bossAtFloor(10);
+    state.bossesKilled = 9;
     state.prestigeUpgrades.find(u => u.id === 'start_floor').currentLevel = level;
     const reset = gameReducer(state, { type: 'PRESTIGE' });
     const expected = 1 + 2 * level;
@@ -375,4 +380,46 @@ test('external removal is not undone by a stale session', () => {
   storage.clear();
   assert.equal(session.save(session.loaded), 'conflict');
   assert.equal(storage.get('idle_abyss_save'), undefined);
+});
+
+test('Dimensional Skip cannot grant infinite shards after a reset and reload', () => {
+  const state = bossAtFloor(10);
+  state.bossesKilled = 9;
+  state.prestigeUpgrades.find(u => u.id === 'start_floor').currentLevel = 5;
+  const reset = gameReducer(state, { type: 'PRESTIGE' });
+  assert.equal(reset.currentFloor, 11);
+  const restored = roundTrip(reset);
+  const blocked = gameReducer(restored, { type: 'PRESTIGE' });
+  assert.equal(blocked.prestigeCount, 1);
+  assert.equal(blocked.totalAbyssShards, reset.totalAbyssShards);
+  assert.equal(gameReducer(restored, { type: 'SHOW_PRESTIGE_CONFIRM' }).showPrestigeConfirm, false);
+  const ordinary = tick({ ...restored, monstersRemainingOnFloor: 2, currentMonster: { ...spawnMonster(11, false), hp: 0 } });
+  assert.equal(gameReducer(ordinary, { type: 'PRESTIGE' }).prestigeCount, 1);
+  const won = tick({ ...restored, monstersRemainingOnFloor: -1, currentMonster: { ...spawnMonster(11, true), hp: 0 } });
+  assert.equal(won.bossesKilled, 10);
+  assert.equal(gameReducer(won, { type: 'SHOW_PRESTIGE_CONFIRM' }).showPrestigeConfirm, true);
+  const again = gameReducer(won, { type: 'PRESTIGE' });
+  assert.equal(again.prestigeCount, 2);
+  assert.equal(again.bossesKilled, 10);
+});
+
+test('legacy saves preserve eligibility for a previously reached floor', () => {
+  const state = bossAtFloor(10);
+  state.bossesKilled = 9;
+  saveGame(state);
+  const raw = JSON.parse(storage.get('idle_abyss_save'));
+  delete raw.bossesKilledAtLastPrestige;
+  storage.set('idle_abyss_save', JSON.stringify(raw));
+  const restored = loadGame();
+  assert.equal(gameReducer(restored, { type: 'PRESTIGE' }).prestigeCount, 1);
+});
+
+test('prestige panel explains a blocked reset and enables the boss-qualified reset', () => {
+  const state = bossAtFloor(10);
+  state.bossesKilled = 9;
+  state.prestigeUpgrades.find(u => u.id === 'start_floor').currentLevel = 5;
+  const render = state => renderToStaticMarkup(createElement(PrestigePanel, { state, dispatch() {} }));
+  assert.match(render(state), /Prestige for .* Shards/);
+  const reset = gameReducer(state, { type: 'PRESTIGE' });
+  assert.match(render(reset), /disabled=""[^>]*>🔒 Defeat a Boss/);
 });

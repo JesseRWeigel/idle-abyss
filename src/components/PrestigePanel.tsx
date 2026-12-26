@@ -1,6 +1,6 @@
 import { GameState, GameAction } from '../engine/types';
 import { formatNumber } from '../engine/format';
-import { calculatePrestigeShards, getPrestigeUpgradeCost } from '../data/prestige';
+import { calculatePrestigeShards, getPrestigeUpgradeCost, canPrestige } from '../data/prestige';
 
 interface Props {
   state: GameState;
@@ -9,7 +9,7 @@ interface Props {
 
 export function PrestigePanel({ state, dispatch }: Props) {
   const potentialShards = calculatePrestigeShards(state);
-  const canPrestige = state.currentFloor >= 10;
+  const eligible = canPrestige(state);
 
   return (
     <div className="h-full overflow-y-auto px-3 py-2">
@@ -36,24 +36,24 @@ export function PrestigePanel({ state, dispatch }: Props) {
 
         <div className="text-center mb-3">
           <div className="text-xs opacity-60">
-            Prestige now for <span className="text-crystal-400 font-bold">{potentialShards}</span> Abyss Shards
+            {eligible ? 'Prestige now for' : 'Potential reward:'} <span className="text-crystal-400 font-bold">{potentialShards}</span> Abyss Shards
           </div>
           <div className="text-[9px] opacity-30 mt-0.5">
-            Requires Floor 10+ (Current: Floor {state.currentFloor})
+            Requires Floor 10+ and a boss defeated since your last reset (Current: Floor {state.currentFloor})
           </div>
         </div>
 
         <button
           className={`w-full py-2.5 rounded-lg text-sm font-bold transition-all ${
-            canPrestige
+            eligible
               ? 'bg-crystal-500/30 text-crystal-400 border border-crystal-500/40 active:scale-95 animate-pulse-glow'
               : 'bg-white/5 text-white/20 border border-white/5 cursor-not-allowed'
           }`}
-          style={canPrestige ? { color: '#a78bfa' } : undefined}
-          onClick={() => canPrestige && dispatch({ type: 'SHOW_PRESTIGE_CONFIRM' })}
-          disabled={!canPrestige}
+          style={eligible ? { color: '#a78bfa' } : undefined}
+          onClick={() => eligible && dispatch({ type: 'SHOW_PRESTIGE_CONFIRM' })}
+          disabled={!eligible}
         >
-          {canPrestige ? `🌀 Prestige for ${potentialShards} Shards` : '🔒 Reach Floor 10'}
+          {eligible ? `🌀 Prestige for ${potentialShards} Shards` : state.currentFloor < 10 ? '🔒 Reach Floor 10' : '🔒 Defeat a Boss'}
         </button>
       </div>
 
