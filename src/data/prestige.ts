@@ -97,6 +97,11 @@ export function getPrestigeUpgradeCost(upgrade: PrestigeUpgrade): number {
   return Math.floor(upgrade.cost * Math.pow(1.5, upgrade.currentLevel));
 }
 
+// Reaching a floor through Dimensional Skip alone cannot earn another reset.
+export function canPrestige(state: GameState): boolean {
+  return state.currentFloor >= 10 && state.bossesKilled > state.bossesKilledAtLastPrestige;
+}
+
 export function calculatePrestigeShards(state: GameState): number {
   const floorBonus = Math.floor(Math.pow(state.highestFloor / 10, 1.5));
   const killBonus = Math.floor(state.monstersKilled / 100);

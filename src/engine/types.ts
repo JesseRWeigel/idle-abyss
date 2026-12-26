@@ -152,6 +152,7 @@ export interface GameState {
   currentMonster: Monster | null;
   monstersKilled: number;
   bossesKilled: number;
+  bossesKilledAtLastPrestige: number;
   monstersOnFloor: number;
   monstersRemainingOnFloor: number;
 

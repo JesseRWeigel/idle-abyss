@@ -1,7 +1,7 @@
 import { GameState, GameAction, Hero, Monster, CombatLog } from './types';
 import { createAllHeroes, getHeroUnlockCost } from '../data/heroes';
 import { spawnMonster, getMonstersPerFloor } from '../data/monsters';
-import { createPrestigeUpgrades, calculatePrestigeShards, getPrestigeUpgradeCost, getPrestigeMultiplier, getPrestigeFlat } from '../data/prestige';
+import { createPrestigeUpgrades, canPrestige, calculatePrestigeShards, getPrestigeUpgradeCost, getPrestigeMultiplier, getPrestigeFlat } from '../data/prestige';
 import { createAchievements } from '../data/achievements';
 import { generateEquipment, getEquipmentSellValue } from '../data/equipment';
 
@@ -76,6 +76,7 @@ export function createInitialState(): GameState {
     currentMonster: null,
     monstersKilled: 0,
     bossesKilled: 0,
+    bossesKilledAtLastPrestige: 0,
     monstersOnFloor: getMonstersPerFloor(1),
     monstersRemainingOnFloor: getMonstersPerFloor(1),
     heroes,
@@ -523,7 +524,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
 
     case 'SHOW_PRESTIGE_CONFIRM': {
-      s.showPrestigeConfirm = true;
+      s.showPrestigeConfirm = canPrestige(s);
       return s;
     }
 
@@ -533,7 +534,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
 
     case 'PRESTIGE': {
-      if (s.currentFloor < 10) return s; // Min floor 10 to prestige
+      if (!canPrestige(s)) return s;
 
       const shards = calculatePrestigeShards(s);
       s.abyssShards += shards;
@@ -566,6 +567,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       s.totalGold = keepTotalGold;
       s.monstersKilled = keepMonstersKilled;
       s.bossesKilled = keepBossesKilled;
+      s.bossesKilledAtLastPrestige = keepBossesKilled;
       s.tapCount = keepTapCount;
       s.highestFloor = keepHighestFloor;
       s.totalPlayTime = keepTotalPlayTime;
