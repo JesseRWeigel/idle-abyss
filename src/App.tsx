@@ -40,6 +40,7 @@ export default function App() {
     <div className="h-full flex flex-col bg-abyss-900 max-w-lg mx-auto">
       <TopBar state={state} />
       <div role="status" className={saveStatus !== 'saved' ? "bg-amber-950 px-3 py-2 text-sm text-amber-100" : "sr-only"}>
+        {saveStatus === 'unreadable' && "Your stored game couldn’t be loaded. Its original data has been kept for recovery. Progress in this session won’t be saved."}
         {saveStatus === 'failed' && "Progress couldn’t be saved. Keep this tab open; the game will try again automatically."}
         {saveStatus === 'conflict' && "Another tab updated your saved game. Progress in this tab can’t be saved. Reload this tab to continue from the stored game; any unsaved progress here will be lost."}
       </div>
