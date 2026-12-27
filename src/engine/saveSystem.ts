@@ -34,9 +34,10 @@ export function saveGame(state: GameState): boolean {
 
 function restoreGame(raw: string | null): GameState | null {
   try {
-    if (!raw) return null;
+    if (raw === null) return null;
 
     const data = JSON.parse(raw);
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) return null;
     const initial = createInitialState();
 
     // Restore achievements with their condition functions
@@ -89,7 +90,7 @@ export function loadGame(): GameState | null {
   }
 }
 
-export type SaveResult = 'saved' | 'failed' | 'conflict';
+export type SaveResult = 'saved' | 'failed' | 'conflict' | 'unreadable';
 
 // Each mounted game owns the exact bytes it loaded or most recently saved.
 // A different tab can advance those bytes. Never let this stale session replace
@@ -102,6 +103,10 @@ export function createSaveSession() {
     console.warn('Failed to read save:', e);
   }
   const loaded = restoreGame(expectedRaw ?? null);
+  // Failed restoration is not an empty save slot. Preserve the original bytes
+  // for recovery instead of letting a new game overwrite them.
+  const unreadable = typeof expectedRaw === 'string' && loaded === null;
+  const initialStatus: SaveResult = unreadable ? 'unreadable' : expectedRaw === undefined ? 'failed' : 'saved';
   let conflicted = false;
 
   const checkRaw = (raw: string | null): boolean => {
@@ -115,6 +120,7 @@ export function createSaveSession() {
 
   return {
     loaded,
+    initialStatus,
     hasConflict(): boolean {
       if (conflicted) return true;
       try {
@@ -127,13 +133,14 @@ export function createSaveSession() {
       if (conflicted) return 'conflict';
       try {
         if (checkRaw(localStorage.getItem(SAVE_KEY))) return 'conflict';
+        if (unreadable) return 'unreadable';
         const raw = serializeGame(state);
         localStorage.setItem(SAVE_KEY, raw);
         expectedRaw = raw;
         return 'saved';
       } catch (e) {
         console.warn('Failed to save game:', e);
-        return 'failed';
+        return unreadable ? 'unreadable' : 'failed';
       }
     },
   };

@@ -24,7 +24,7 @@ export function useGame() {
     return createInitialState();
   });
 
-  const [saveStatus, setSaveStatus] = useState<SaveResult>('saved');
+  const [saveStatus, setSaveStatus] = useState<SaveResult>(saveSession.initialStatus);
   const stateRef = useRef(state);
   const retrySave = useCallback(() => {
     setSaveStatus(saveSession.save(stateRef.current));

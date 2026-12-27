@@ -458,3 +458,46 @@ test('speed gear grants multiple attacks per tick instead of inflating only disp
     Math.random = random;
   }
 });
+
+test('an unreadable stored save is preserved instead of replaced by new-game progress', () => {
+  for (const raw of ['{"gold":99,', 'null', '{"achievements":{}}', '', '[]', '42', '"not a save"']) {
+    storage.set('idle_abyss_save', raw);
+    const session = createSaveSession();
+    assert.equal(session.loaded, null);
+    const result = session.save(createInitialState());
+    assert.equal(storage.get('idle_abyss_save'), raw);
+    assert.equal(result, 'unreadable');
+    assert.equal(session.initialStatus, 'unreadable');
+    assert.equal(session.save(createInitialState()), 'unreadable');
+    assert.equal(storage.get('idle_abyss_save'), raw);
+  }
+});
+
+test('a valid replacement in another tab requires reloading rather than overwriting it', () => {
+  storage.set('idle_abyss_save', '{broken');
+  const session = createSaveSession();
+  const recovered = createInitialState();
+  recovered.gold = 200;
+  assert.equal(saveGame(recovered), true);
+  const raw = storage.get('idle_abyss_save');
+  assert.equal(session.hasConflict(), true);
+  assert.equal(session.save(createInitialState()), 'conflict');
+  assert.equal(storage.get('idle_abyss_save'), raw);
+  const reopened = createSaveSession();
+  assert.equal(reopened.initialStatus, 'saved');
+  assert.equal(reopened.loaded.gold, 200);
+});
+
+test('the app warns immediately when an unreadable save is preserved', async () => {
+  const { default: App } = await server.ssrLoadModule('/src/App.tsx');
+  storage.set('idle_abyss_save', '{broken');
+  const markup = renderToStaticMarkup(createElement(App));
+  assert.match(markup, /stored game couldn’t be loaded/);
+  assert.match(markup, /Progress in this session won’t be saved/);
+  assert.equal(storage.get('idle_abyss_save'), '{broken');
+
+  storage.clear();
+  const newGame = renderToStaticMarkup(createElement(App));
+  assert.doesNotMatch(newGame, /stored game couldn’t be loaded/);
+  assert.equal(createSaveSession().save(createInitialState()), 'saved');
+});
