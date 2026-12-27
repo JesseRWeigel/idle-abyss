@@ -172,10 +172,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         if (!s.currentMonster || s.currentMonster.hp <= 0) break;
 
         const stats = getHeroEffectiveStats(hero, s.prestigeUpgrades);
-        const attacksThisTick = stats.speed / 10 * dt;
-
-        // Only attack if enough speed accumulated
-        if (Math.random() < attacksThisTick) {
+        // Speed gear can push the expected rate above one attack per tick.
+        // Award guaranteed whole attacks plus the same fractional chance used
+        // at low speed. Bound the loop for extreme or malformed save values.
+        const attacksThisTick = Math.min(1000, stats.speed / 10 * dt);
+        const wholeAttacks = Math.floor(attacksThisTick);
+        const attacks = wholeAttacks + Number(Math.random() < attacksThisTick - wholeAttacks);
+        for (let hit = 0; hit < attacks && s.currentMonster && s.currentMonster.hp > 0; hit++) {
           let damage = Math.max(1, stats.attack - s.currentMonster.defense * 0.3);
           let isCrit = false;
 

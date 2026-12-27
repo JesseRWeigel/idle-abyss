@@ -423,3 +423,38 @@ test('prestige panel explains a blocked reset and enables the boss-qualified res
   const reset = gameReducer(state, { type: 'PRESTIGE' });
   assert.match(render(reset), /disabled=""[^>]*>🔒 Defeat a Boss/);
 });
+
+test('speed gear grants multiple attacks per tick instead of inflating only displayed DPS', () => {
+  const state = createInitialState();
+  const hero = state.heroes[0];
+  hero.equipment.accessory = {id:'fast-cape',name:'Abyssal Cape',slot:'accessory',rarity:'legendary',level:25,emoji:'🧣',stats:{speed:242}};
+  hero.baseStats.critChance = 0;
+  state.currentMonster = {...state.currentMonster, hp: 1000, maxHp: 1000, defense: 0};
+  const random = Math.random;
+  try {
+    // 250 speed / 10 * 0.1 seconds = 2.5 expected attacks.
+    Math.random = () => 0.25;
+    const three = gameReducer(state, {type:'TICK',dt:100});
+    assert.equal(three.currentMonster.hp, 955);
+    assert.equal(three.floatingNumbers.length, 3);
+    Math.random = () => 0.75;
+    const two = gameReducer(state, {type:'TICK',dt:100});
+    assert.equal(two.currentMonster.hp, 970);
+    assert.equal(two.floatingNumbers.length, 2);
+    // Multiple attacks stop when the enemy dies and reward only one kill.
+    const dying = gameReducer({...state,currentMonster:{...state.currentMonster,hp:20}}, {type:'TICK',dt:100});
+    assert.equal(dying.monstersKilled, 1);
+    assert.equal(dying.monsterDying, true);
+    assert.equal(dying.floatingNumbers.filter(n => n.type === 'normal').length, 2);
+    // Base speed still uses the original fractional chance.
+    const ordinary = createInitialState();
+    ordinary.heroes[0].baseStats.critChance = 0;
+    ordinary.currentMonster = {...state.currentMonster};
+    Math.random = () => 0.01;
+    assert.equal(gameReducer(ordinary, {type:'TICK',dt:100}).currentMonster.hp, 985);
+    Math.random = () => 0.2;
+    assert.equal(gameReducer(ordinary, {type:'TICK',dt:100}).currentMonster.hp, 1000);
+  } finally {
+    Math.random = random;
+  }
+});
