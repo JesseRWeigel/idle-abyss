@@ -11,7 +11,7 @@ function addLog(state: GameState, text: string, type: CombatLog['type']): void {
   if (state.combatLog.length > 50) state.combatLog.length = 50;
 }
 
-function getHeroEffectiveStats(hero: Hero, prestigeUpgrades: GameState['prestigeUpgrades'], attackMultiplier = 1) {
+function getHeroEffectiveStats(hero: Hero, prestigeUpgrades: GameState['prestigeUpgrades'], attackMultiplier = 1, defenseMultiplier = 1) {
   const dmgMult = getPrestigeMultiplier(prestigeUpgrades, 'damage');
   const hpMult = getPrestigeMultiplier(prestigeUpgrades, 'hp');
   const critBonus = getPrestigeFlat(prestigeUpgrades, 'crit');
@@ -36,7 +36,7 @@ function getHeroEffectiveStats(hero: Hero, prestigeUpgrades: GameState['prestige
     }
   }
 
-  return { attack: Math.floor(attack * attackMultiplier), defense: Math.floor(defense), maxHp: Math.floor(maxHp), hp: Math.floor(maxHp), speed, critChance: Math.min(critChance, 0.95), critDamage };
+  return { attack: Math.floor(attack * attackMultiplier), defense: Math.floor(defense * defenseMultiplier), maxHp: Math.floor(maxHp), hp: Math.floor(maxHp), speed, critChance: Math.min(critChance, 0.95), critDamage };
 }
 
 function xpForLevel(level: number): number {
@@ -58,6 +58,15 @@ function getTeamAttackMultiplier(state: GameState): number {
   const skill = knight?.skills.find(skill => skill.id === 'war_cry');
   if (!knight || !skill || knight.level < skill.unlockLevel) return 1;
   return skill.currentCooldown > skill.cooldown - 5 + 1e-9 ? 1 + (skill.effectValue ?? 0.5) : 1;
+}
+
+// Sacred Barrier likewise grants its team buff for the first five seconds
+// of its existing cooldown, including after saving and reloading.
+function getTeamDefenseMultiplier(state: GameState): number {
+  const cleric = state.heroes.find(hero => hero.id === 'priestess' && hero.unlocked);
+  const skill = cleric?.skills.find(skill => skill.id === 'barrier');
+  if (!cleric || !skill || cleric.level < skill.unlockLevel) return 1;
+  return skill.currentCooldown > skill.cooldown - 5 + 1e-9 ? 1 + (skill.effectValue ?? 0.8) : 1;
 }
 
 function calculateDPS(state: GameState, includeTemporaryBuffs = true): number {
@@ -142,9 +151,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const now = Date.now();
       s.floatingNumbers = s.floatingNumbers.filter(f => now - f.timestamp < 1000);
 
-      // Use attack strength at the start of this combat tick. This grants the
-      // full 50 combat ticks of a five-second War Cry at the game's 100ms rate.
+      // Sample buffs at the start of the combat tick, granting all 50 ticks
+      // of five-second War Cry and Sacred Barrier at the game's 100ms rate.
       const attackMultiplier = getTeamAttackMultiplier(s);
+      const defenseMultiplier = getTeamDefenseMultiplier(s);
 
       // Cooldowns measure game time, independent of party membership or enemy
       // transitions. The hero panel allows skills for any unlocked hero.
@@ -224,7 +234,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // Monster attacks heroes back (damage their HP for healing mechanic)
       if (s.currentMonster && s.currentMonster.hp > 0) {
         for (const hero of activeHeroes) {
-          const monsterDmg = Math.max(1, s.currentMonster.attack * dt * 0.5 - getHeroEffectiveStats(hero, s.prestigeUpgrades).defense * 0.2);
+          const monsterDmg = Math.max(1, s.currentMonster.attack * dt * 0.5 - getHeroEffectiveStats(hero, s.prestigeUpgrades, 1, defenseMultiplier).defense * 0.2);
           hero.baseStats.hp = Math.max(0, hero.baseStats.hp - monsterDmg);
 
           // Auto-heal when not taking damage
@@ -519,6 +529,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         const tapMult = getPrestigeMultiplier(s.prestigeUpgrades, 'tap');
         s.tapDamage = Math.floor((5 + s.dps * 0.1) * tapMult);
         addLog(s, `✨ ${hero.name} uses ${skill.name}! Team ATK +50% for 5s`, 'skill');
+      } else if (skill.id === 'barrier') {
+        addLog(s, `✨ ${hero.name} uses ${skill.name}! Team DEF +80% for 5s`, 'skill');
       } else if (skill.effect === 'heal') {
         const healAmount = Math.floor(hero.baseStats.maxHp * (skill.effectValue ?? 0.3));
         for (const h of getActiveHeroes(s)) {
@@ -690,5 +702,6 @@ export function getHeroUpgradeCost(hero: Hero): number {
 }
 
 export function getHeroStats(hero: Hero, state: GameState, teamAttackMultiplier = getTeamAttackMultiplier(state)) {
-  return getHeroEffectiveStats(hero, state.prestigeUpgrades, state.activeHeroIds.includes(hero.id) ? teamAttackMultiplier : 1);
+  const active = state.activeHeroIds.includes(hero.id);
+  return getHeroEffectiveStats(hero, state.prestigeUpgrades, active ? teamAttackMultiplier : 1, active ? getTeamDefenseMultiplier(state) : 1);
 }

@@ -554,3 +554,76 @@ test('War Cry boosts both active heroes for the advertised five seconds, includi
     Math.random = random;
   }
 });
+
+test('Sacred Barrier strengthens the active party and reduces incoming damage for five seconds', async () => {
+  let state = createInitialState();
+  state.gold = 100000;
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'priestess' });
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'sorceress' });
+  state = gameReducer(state, { type: 'SET_ACTIVE_HERO', heroId: 'sorceress', active: false });
+  const castSkill = s => gameReducer(s, { type: 'USE_SKILL', heroId: 'priestess', skillId: 'barrier' });
+  const skillOf = s => s.heroes.find(h => h.id === 'priestess').skills.find(sk => sk.id === 'barrier');
+  assert.equal(skillOf(castSkill(state)).currentCooldown, 0, 'skill must still be locked at level one');
+  for (let i = 0; i < 9; i++) state = gameReducer(state, { type: 'UPGRADE_HERO', heroId: 'priestess' });
+
+  const active = state.heroes.filter(hero => state.activeHeroIds.includes(hero.id));
+  active[0].equipment.armor = {
+    id: 'mail', name: 'Mail', slot: 'armor', rarity: 'common', level: 1, emoji: '🛡️', stats: { defense: 8 },
+  };
+  for (const hero of active) hero.baseStats.hp = hero.baseStats.maxHp = 1000;
+  state.currentMonster = { ...state.currentMonster, attack: 400, hp: 100000, maxHp: 100000, defense: 0 };
+  const baselineDefense = active.map(hero => getHeroStats(hero, state).defense);
+  const baselineDps = tick(state).dps;
+  const standby = state.heroes.find(hero => hero.id === 'sorceress');
+
+  const random = Math.random;
+  Math.random = () => 0.99;
+  try {
+    let protectedState = castSkill(state);
+    assert.equal(skillOf(protectedState).currentCooldown, 15);
+    assert.equal(getHeroStats(standby, protectedState).defense, getHeroStats(standby, state).defense);
+    const boostedDefense = active.map(hero => getHeroStats(hero, protectedState).defense);
+    assert.deepEqual(boostedDefense, baselineDefense.map(value => Math.floor(value * 1.8)));
+    assert.match(protectedState.combatLog[0]?.text ?? '', /Team DEF \+80% for 5s/);
+    assert.deepEqual(baselineDefense, [20, 19], 'includes equipped armor before the buff');
+    const { HeroPanel } = await server.ssrLoadModule('/src/components/HeroPanel.tsx');
+    const markup = renderToStaticMarkup(createElement(HeroPanel, { state: protectedState, dispatch() {} }));
+    for (const defense of boostedDefense) {
+      assert.ok(markup.includes(`<span class="text-soul-400">${defense}</span>`), 'hero panel shows boosted DEF');
+    }
+    const unprotected = gameReducer(state, { type: 'TICK', dt: 100 });
+
+    protectedState = roundTrip(protectedState);
+    const lossAtTick = protectedState => active.map((hero, i) => {
+      const current = protectedState.heroes.find(h => h.id === hero.id);
+      return Math.max(1, protectedState.currentMonster.attack * 0.1 * 0.5 - boostedDefense[i] * 0.2) -
+        current.baseStats.maxHp * 0.02 * 0.1;
+    });
+    for (let i = 0; i < 50; i++) {
+      if (i === 20) {
+        protectedState = roundTrip(protectedState);
+        assert.equal(skillOf(castSkill(protectedState)).currentCooldown, skillOf(protectedState).currentCooldown, 'cannot refresh on cooldown');
+      }
+      const priorHp = active.map(hero => protectedState.heroes.find(h => h.id === hero.id).baseStats.hp);
+      const expected = lossAtTick(protectedState);
+      protectedState = gameReducer(protectedState, { type: 'TICK', dt: 100 });
+      assert.equal(protectedState.dps, baselineDps, 'a defense buff must not raise DPS');
+      for (let j = 0; j < active.length; j++) {
+        const hp = protectedState.heroes.find(h => h.id === active[j].id).baseStats.hp;
+        assert.ok(Math.abs(priorHp[j] - hp - expected[j]) < 1e-8, 'barrier protects on all 50 ticks');
+        if (i === 0) assert.ok(hp > unprotected.heroes.find(h => h.id === active[j].id).baseStats.hp);
+      }
+    }
+    const expired = gameReducer(protectedState, { type: 'TICK', dt: 100 });
+    for (let i = 0; i < active.length; i++) {
+      const before = protectedState.heroes.find(h => h.id === active[i].id);
+      const after = expired.heroes.find(h => h.id === active[i].id);
+      const loss = Math.max(1, 20 - baselineDefense[i] * 0.2) - before.baseStats.maxHp * 0.002;
+      assert.ok(Math.abs(before.baseStats.hp - after.baseStats.hp - loss) < 1e-8, 'ordinary damage resumes after five seconds');
+      assert.equal(getHeroStats(after, expired).defense, baselineDefense[i]);
+    }
+    assert.ok(skillOf(expired).currentCooldown > 0);
+  } finally {
+    Math.random = random;
+  }
+});
