@@ -11,7 +11,7 @@ function addLog(state: GameState, text: string, type: CombatLog['type']): void {
   if (state.combatLog.length > 50) state.combatLog.length = 50;
 }
 
-function getHeroEffectiveStats(hero: Hero, prestigeUpgrades: GameState['prestigeUpgrades']) {
+function getHeroEffectiveStats(hero: Hero, prestigeUpgrades: GameState['prestigeUpgrades'], attackMultiplier = 1) {
   const dmgMult = getPrestigeMultiplier(prestigeUpgrades, 'damage');
   const hpMult = getPrestigeMultiplier(prestigeUpgrades, 'hp');
   const critBonus = getPrestigeFlat(prestigeUpgrades, 'crit');
@@ -36,7 +36,7 @@ function getHeroEffectiveStats(hero: Hero, prestigeUpgrades: GameState['prestige
     }
   }
 
-  return { attack: Math.floor(attack), defense: Math.floor(defense), maxHp: Math.floor(maxHp), hp: Math.floor(maxHp), speed, critChance: Math.min(critChance, 0.95), critDamage };
+  return { attack: Math.floor(attack * attackMultiplier), defense: Math.floor(defense), maxHp: Math.floor(maxHp), hp: Math.floor(maxHp), speed, critChance: Math.min(critChance, 0.95), critDamage };
 }
 
 function xpForLevel(level: number): number {
@@ -51,11 +51,20 @@ function getActiveHeroes(state: GameState): Hero[] {
   return state.heroes.filter(h => h.unlocked && state.activeHeroIds.includes(h.id));
 }
 
-function calculateDPS(state: GameState): number {
+// War Cry's 15-second cooldown already persists across saves. Its first five
+// seconds are the advertised team attack buff; no second timer can drift.
+function getTeamAttackMultiplier(state: GameState): number {
+  const knight = state.heroes.find(hero => hero.id === 'knight' && hero.unlocked);
+  const skill = knight?.skills.find(skill => skill.id === 'war_cry');
+  if (!knight || !skill || knight.level < skill.unlockLevel) return 1;
+  return skill.currentCooldown > skill.cooldown - 5 + 1e-9 ? 1 + (skill.effectValue ?? 0.5) : 1;
+}
+
+function calculateDPS(state: GameState, includeTemporaryBuffs = true): number {
   const heroes = getActiveHeroes(state);
   let totalDps = 0;
   for (const hero of heroes) {
-    const stats = getHeroEffectiveStats(hero, state.prestigeUpgrades);
+    const stats = getHeroStats(hero, state, includeTemporaryBuffs ? getTeamAttackMultiplier(state) : 1);
     const baseDmg = Math.max(1, stats.attack - (state.currentMonster?.defense ?? 0) * 0.3);
     const avgCrit = 1 + stats.critChance * (stats.critDamage - 1);
     const hitsPerSec = stats.speed / 10;
@@ -133,6 +142,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const now = Date.now();
       s.floatingNumbers = s.floatingNumbers.filter(f => now - f.timestamp < 1000);
 
+      // Use attack strength at the start of this combat tick. This grants the
+      // full 50 combat ticks of a five-second War Cry at the game's 100ms rate.
+      const attackMultiplier = getTeamAttackMultiplier(s);
+
       // Cooldowns measure game time, independent of party membership or enemy
       // transitions. The hero panel allows skills for any unlocked hero.
       for (const hero of s.heroes) {
@@ -171,7 +184,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       for (const hero of activeHeroes) {
         if (!s.currentMonster || s.currentMonster.hp <= 0) break;
 
-        const stats = getHeroEffectiveStats(hero, s.prestigeUpgrades);
+        const stats = getHeroStats(hero, s, attackMultiplier);
         // Speed gear can push the expected rate above one attack per tick.
         // Award guaranteed whole attacks plus the same fractional chance used
         // at low speed. Bound the loop for extreme or malformed save values.
@@ -501,14 +514,19 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
       skill.currentCooldown = skill.cooldown;
 
-      if (skill.effect === 'heal') {
+      if (skill.id === 'war_cry') {
+        s.dps = calculateDPS(s);
+        const tapMult = getPrestigeMultiplier(s.prestigeUpgrades, 'tap');
+        s.tapDamage = Math.floor((5 + s.dps * 0.1) * tapMult);
+        addLog(s, `✨ ${hero.name} uses ${skill.name}! Team ATK +50% for 5s`, 'skill');
+      } else if (skill.effect === 'heal') {
         const healAmount = Math.floor(hero.baseStats.maxHp * (skill.effectValue ?? 0.3));
         for (const h of getActiveHeroes(s)) {
           h.baseStats.hp = Math.min(h.baseStats.maxHp, h.baseStats.hp + healAmount);
         }
         addLog(s, `✨ ${hero.name} uses ${skill.name}! Healed ${healAmount} HP`, 'skill');
       } else if (skill.damage > 0) {
-        const stats = getHeroEffectiveStats(hero, s.prestigeUpgrades);
+        const stats = getHeroStats(hero, s);
         const dmg = Math.floor(skill.damage * (stats.attack / 15));
         s.currentMonster = { ...s.currentMonster, hp: s.currentMonster.hp - dmg };
         addLog(s, `💥 ${hero.name} uses ${skill.name}! ${dmg} damage!`, 'skill');
@@ -658,7 +676,8 @@ export function calculateOfflineEarnings(state: GameState): { gold: number; time
   if (effectiveMs < 60000) return { gold: 0, time: 0 }; // Less than 1 minute
 
   const goldMult = getPrestigeMultiplier(state.prestigeUpgrades, 'gold');
-  const dps = calculateDPS(state);
+  // Temporary five-second buffs cannot apply throughout eight idle hours.
+  const dps = calculateDPS(state, false);
   // Offline earns 50% of DPS rate in gold
   const goldPerSecond = dps * 0.5 * goldMult;
   const totalGold = Math.floor(goldPerSecond * (effectiveMs / 1000));
@@ -670,6 +689,6 @@ export function getHeroUpgradeCost(hero: Hero): number {
   return heroUpgradeCost(hero);
 }
 
-export function getHeroStats(hero: Hero, prestigeUpgrades: GameState['prestigeUpgrades']) {
-  return getHeroEffectiveStats(hero, prestigeUpgrades);
+export function getHeroStats(hero: Hero, state: GameState, teamAttackMultiplier = getTeamAttackMultiplier(state)) {
+  return getHeroEffectiveStats(hero, state.prestigeUpgrades, state.activeHeroIds.includes(hero.id) ? teamAttackMultiplier : 1);
 }
