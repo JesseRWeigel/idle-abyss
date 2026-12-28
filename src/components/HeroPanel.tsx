@@ -39,7 +39,7 @@ function HeroCard({ hero, state, dispatch }: { hero: Hero; state: GameState; dis
     );
   }
 
-  const stats = getHeroStats(hero, state.prestigeUpgrades);
+  const stats = getHeroStats(hero, state);
   const upgradeCost = getHeroUpgradeCost(hero);
   const canUpgrade = state.gold >= upgradeCost;
 

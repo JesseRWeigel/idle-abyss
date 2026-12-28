@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 // Load the actual TypeScript engine and save module through Vite, without a browser
 // or additional test dependencies. A fresh in-memory save stands in for localStorage.
 let PrestigePanel;
-let server, createInitialState, gameReducer, getMonstersPerFloor, spawnMonster, saveGame, loadGame, createSaveSession;
+let server, createInitialState, gameReducer, getHeroStats, calculateOfflineEarnings, getMonstersPerFloor, spawnMonster, saveGame, loadGame, createSaveSession;
 const storage = new Map();
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 before(async () => {
@@ -20,7 +20,7 @@ before(async () => {
   });
   server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
   ({ PrestigePanel } = await server.ssrLoadModule('/src/components/PrestigePanel.tsx'));
-  ({ createInitialState, gameReducer } = await server.ssrLoadModule('/src/engine/gameEngine.ts'));
+  ({ createInitialState, gameReducer, getHeroStats, calculateOfflineEarnings } = await server.ssrLoadModule('/src/engine/gameEngine.ts'));
   ({ getMonstersPerFloor, spawnMonster } = await server.ssrLoadModule('/src/data/monsters.ts'));
   ({ saveGame, loadGame, createSaveSession } = await server.ssrLoadModule('/src/engine/saveSystem.ts'));
 });
@@ -500,4 +500,57 @@ test('the app warns immediately when an unreadable save is preserved', async () 
   const newGame = renderToStaticMarkup(createElement(App));
   assert.doesNotMatch(newGame, /stored game couldn’t be loaded/);
   assert.equal(createSaveSession().save(createInitialState()), 'saved');
+});
+
+test('War Cry boosts both active heroes for the advertised five seconds, including after a save', () => {
+  let state = createInitialState();
+  state.gold = 10000;
+  for (let i = 0; i < 4; i++) state = gameReducer(state, { type: 'UPGRADE_HERO', heroId: 'knight' });
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'sorceress' });
+  state.currentMonster = { ...state.currentMonster, hp: 100000, maxHp: 100000, defense: 0 };
+  for (const hero of state.heroes.slice(0, 2)) {
+    hero.baseStats.speed = 100;
+    hero.baseStats.critChance = 0;
+  }
+  const random = Math.random;
+  Math.random = () => 0.99;
+  try {
+    const unbuffed = gameReducer(state, { type: 'TICK', dt: 100 });
+    const normalDamage = state.currentMonster.hp - unbuffed.currentMonster.hp;
+    const actualAttacks = state.heroes.slice(0, 2).map(hero => getHeroStats(hero, state).attack);
+    assert.equal(normalDamage, actualAttacks[0] + actualAttacks[1]);
+    const cast = gameReducer(state, { type: 'USE_SKILL', heroId: 'knight', skillId: 'war_cry' });
+    assert.equal(cast.heroes[0].skills[1].currentCooldown, 15);
+    assert.equal(cast.currentMonster.hp, state.currentMonster.hp);
+    const boostedAttacks = cast.heroes.slice(0, 2).map(hero => getHeroStats(hero, cast).attack);
+    for (let i = 0; i < 2; i++) assert.equal(boostedAttacks[i], Math.floor(actualAttacks[i] * 1.5));
+    const now = Date.now;
+    Date.now = () => 3600000;
+    try {
+      assert.equal(
+        calculateOfflineEarnings({ ...cast, lastOnlineTime: 0 }).gold,
+        calculateOfflineEarnings({ ...state, lastOnlineTime: 0 }).gold,
+        'a short combat buff must not inflate hours of offline gold',
+      );
+    } finally {
+      Date.now = now;
+    }
+    let boosted = roundTrip(cast);
+    const startHp = boosted.currentMonster.hp;
+    boosted = gameReducer(boosted, { type: 'TICK', dt: 100 });
+    const boostedDamage = startHp - boosted.currentMonster.hp;
+    assert.equal(boostedDamage, boostedAttacks[0] + boostedAttacks[1], 'War Cry increases actual damage from both heroes');
+    for (let i = 1; i < 50; i++) {
+      if (i === 20) boosted = roundTrip(boosted);
+      const previousHp = boosted.currentMonster.hp;
+      boosted = gameReducer(boosted, { type: 'TICK', dt: 100 });
+      assert.equal(previousHp - boosted.currentMonster.hp, boostedDamage, 'buff lasts a full five seconds');
+    }
+    const expired = gameReducer(boosted, { type: 'TICK', dt: 100 });
+    assert.equal(boosted.currentMonster.hp - expired.currentMonster.hp, normalDamage, 'damage returns to baseline');
+    assert.equal(expired.dps, unbuffed.dps);
+    assert.ok(expired.heroes[0].skills[1].currentCooldown > 0, 'cooldown remains after buff expiration');
+  } finally {
+    Math.random = random;
+  }
 });
