@@ -78,7 +78,7 @@ const heroTemplates: Array<{
     baseStats: { hp: 75, attack: 20, defense: 7, speed: 14, critChance: 0.15, critDamage: 2.0 },
     skills: [
       { id: 'multishot', name: 'Multishot', description: 'Triple arrow volley', cooldown: 6, damage: 40, effect: 'aoe', effectValue: 0.4, unlockLevel: 1 },
-      { id: 'snipe', name: 'Snipe', description: 'Perfect aim, huge crit', cooldown: 12, damage: 80, unlockLevel: 8 },
+      { id: 'snipe', name: 'Snipe', description: 'Guaranteed critical strike', cooldown: 12, damage: 80, unlockLevel: 8 },
       { id: 'rain', name: 'Arrow Rain', description: 'Devastating AoE barrage', cooldown: 20, damage: 60, effect: 'aoe', effectValue: 1.0, unlockLevel: 15 },
     ],
   },

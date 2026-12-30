@@ -599,7 +599,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         addLog(s, `☠️ ${hero.name} uses ${skill.name}! ${totalDamage} damage over 5s`, 'skill');
       } else if (skill.damage > 0) {
         const stats = getHeroStats(hero, s);
-        const isCrit = skill.id === 'backstab';
+        const isCrit = skill.id === 'backstab' || skill.id === 'snipe';
         const dmg = Math.floor(isCrit
           ? skill.damage * stats.attack * stats.critDamage / 15
           : skill.damage * (stats.attack / 15));
