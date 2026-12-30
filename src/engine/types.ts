@@ -68,6 +68,8 @@ export interface Monster {
   goldReward: number;
   xpReward: number;
   isBoss: boolean;
+  /** Remaining seconds of inability to retaliate; absent in older saves. */
+  stunRemaining?: number;
 }
 
 export interface DungeonFloor {

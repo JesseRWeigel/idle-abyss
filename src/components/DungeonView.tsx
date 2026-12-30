@@ -189,6 +189,9 @@ export function DungeonView({ state, dispatch }: Props) {
               <div className="text-base font-semibold text-white/90">
                 {monster.name}
               </div>
+              {!state.monsterDying && monster.hp > 0 && (monster.stunRemaining ?? 0) > 0 && (
+                <div className="text-xs text-crystal-400 font-medium">Stunned · {(Math.ceil((monster.stunRemaining ?? 0) * 10 - 1e-9) / 10).toFixed(1)}s</div>
+              )}
               <div className="text-[10px] opacity-30 mt-0.5">
                 Floor {state.currentFloor} · {monster.isBoss ? 'Boss' : 'Monster'}
               </div>
