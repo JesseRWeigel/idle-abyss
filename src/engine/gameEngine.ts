@@ -553,17 +553,22 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         addLog(s, `✨ ${hero.name} uses ${skill.name}! Healed ${healAmount} HP`, 'skill');
       } else if (skill.damage > 0) {
         const stats = getHeroStats(hero, s);
-        const dmg = Math.floor(skill.damage * (stats.attack / 15));
+        const isCrit = skill.id === 'backstab';
+        const dmg = Math.floor(isCrit
+          ? skill.damage * stats.attack * stats.critDamage / 15
+          : skill.damage * (stats.attack / 15));
+        if (isCrit) s.events.push('criticalHit');
         s.currentMonster = { ...s.currentMonster, hp: s.currentMonster.hp - dmg };
-        addLog(s, `💥 ${hero.name} uses ${skill.name}! ${dmg} damage!`, 'skill');
+        addLog(s, `💥 ${hero.name} uses ${skill.name}! ${dmg} ${isCrit ? 'critical ' : ''}damage!`, 'skill');
 
         s.floatingNumbers.push({
           id: Date.now() + Math.random(),
-          value: `${dmg}`,
+          value: isCrit ? `${dmg}!` : `${dmg}`,
           x: 30 + Math.random() * 40,
           y: 15 + Math.random() * 25,
-          color: '#a78bfa',
+          color: isCrit ? '#fbbf24' : '#a78bfa',
           timestamp: Date.now(),
+          type: isCrit ? 'crit' : 'normal',
         });
       }
 
