@@ -242,8 +242,18 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
       // Monster attacks heroes back (damage their HP for healing mechanic)
       if (s.currentMonster && s.currentMonster.hp > 0) {
+        // A stun belongs to this enemy, not the hero's cooldown, so it
+        // expires with the encounter and survives a save of the same enemy.
+        const stunnedFor = Math.min(dt, s.currentMonster.stunRemaining ?? 0);
+        const attackTime = dt - stunnedFor;
+        if (s.currentMonster.stunRemaining !== undefined) {
+          const remaining = s.currentMonster.stunRemaining - dt;
+          s.currentMonster = { ...s.currentMonster, stunRemaining: remaining > 1e-9 ? remaining : 0 };
+        }
         for (const hero of activeHeroes) {
-          const monsterDmg = Math.max(1, s.currentMonster.attack * dt * 0.5 - getHeroEffectiveStats(hero, s.prestigeUpgrades, 1, defenseMultiplier).defense * 0.2);
+          const monsterDmg = attackTime > 1e-9
+            ? Math.max(1, s.currentMonster.attack * attackTime * 0.5 - getHeroEffectiveStats(hero, s.prestigeUpgrades, 1, defenseMultiplier).defense * 0.2)
+            : 0;
           hero.baseStats.hp = Math.max(0, hero.baseStats.hp - monsterDmg);
 
           // Auto-heal when not taking damage
@@ -559,7 +569,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           : skill.damage * (stats.attack / 15));
         if (isCrit) s.events.push('criticalHit');
         s.currentMonster = { ...s.currentMonster, hp: s.currentMonster.hp - dmg };
-        addLog(s, `💥 ${hero.name} uses ${skill.name}! ${dmg} ${isCrit ? 'critical ' : ''}damage!`, 'skill');
+        if (skill.effect === 'stun' && s.currentMonster.hp > 0) {
+          const duration = skill.effectValue ?? 0;
+          s.currentMonster.stunRemaining = Math.max(s.currentMonster.stunRemaining ?? 0, duration);
+        }
+        const stunText = skill.effect === 'stun' && s.currentMonster.hp > 0
+          ? ` Stunned for ${(s.currentMonster.stunRemaining ?? 0).toFixed(1)}s.` : '';
+        addLog(s, `💥 ${hero.name} uses ${skill.name}! ${dmg} ${isCrit ? 'critical ' : ''}damage!${stunText}`, 'skill');
 
         s.floatingNumbers.push({
           id: Date.now() + Math.random(),

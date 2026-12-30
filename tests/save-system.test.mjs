@@ -691,3 +691,70 @@ test('Backstab is a guaranteed critical strike using the rogue’s equipped crit
   assert.equal(cast.heroes.find(hero => hero.id === 'shadow').skills[0].currentCooldown, 7);
   assert.equal(backstab(cast).currentMonster.hp, cast.currentMonster.hp);
 });
+
+test('stun skills prevent retaliation for the advertised duration and preserve hero attacks across a save', async () => {
+  const random = Math.random;
+  Math.random = () => 0.99;
+  try {
+    for (const [heroId, skillId, duration] of [
+      ['knight', 'shield_bash', 2],
+      ['sorceress', 'ice_lance', 1.5],
+      ['priestess', 'smite', 1],
+    ]) {
+      const state = createInitialState();
+      const caster = state.heroes.find(hero => hero.id === heroId);
+      caster.unlocked = true;
+      caster.level = 5;
+      state.activeHeroIds = [heroId];
+      caster.baseStats.hp = caster.baseStats.maxHp = 1000;
+      caster.baseStats.speed = 100;
+      caster.baseStats.critChance = 0;
+      state.currentMonster = { ...state.currentMonster, hp: 100000, maxHp: 100000, attack: 400, defense: 0 };
+      let stunned = gameReducer(state, { type: 'USE_SKILL', heroId, skillId });
+      assert.equal(stunned.currentMonster.stunRemaining, duration, skillId);
+      assert.ok(stunned.currentMonster.hp < state.currentMonster.hp, 'strike deals immediate damage');
+      assert.equal(state.currentMonster.stunRemaining, undefined, 'original state is unchanged');
+      const { DungeonView } = await server.ssrLoadModule('/src/components/DungeonView.tsx');
+      assert.match(renderToStaticMarkup(createElement(DungeonView, { state: stunned, dispatch() {} })), /Stunned/);
+      for (let i = 0; i < duration * 10; i++) {
+        if (i === 5) stunned = roundTrip(stunned);
+        const previousMonsterHp = stunned.currentMonster.hp;
+        stunned = gameReducer(stunned, { type: 'TICK', dt: 100 });
+        assert.equal(stunned.heroes.find(hero => hero.id === heroId).baseStats.hp, 1000, 'no enemy attacks during stun');
+        assert.ok(stunned.currentMonster.hp < previousMonsterHp, 'hero attacks continue');
+      }
+      assert.equal(stunned.currentMonster.stunRemaining, 0);
+      assert.doesNotMatch(renderToStaticMarkup(createElement(DungeonView, { state: stunned, dispatch() {} })), /Stunned/);
+      const expired = gameReducer(stunned, { type: 'TICK', dt: 100 });
+      assert.ok(expired.heroes.find(hero => hero.id === heroId).baseStats.hp < 1000, 'retaliation resumes on expiry');
+    }
+  } finally {
+    Math.random = random;
+  }
+});
+
+test('stun neither stacks durations nor carries to a new enemy', () => {
+  const state = createInitialState();
+  const cleric = state.heroes.find(hero => hero.id === 'priestess');
+  cleric.level = 5;
+  cleric.unlocked = true;
+  state.currentMonster = { ...state.currentMonster, hp: 1000, maxHp: 1000 };
+  const first = gameReducer(state, { type: 'USE_SKILL', heroId: 'knight', skillId: 'shield_bash' });
+  const second = gameReducer(first, { type: 'USE_SKILL', heroId: 'priestess', skillId: 'smite' });
+  assert.equal(second.currentMonster.stunRemaining, 2);
+  const killed = tick({ ...second, currentMonster: { ...second.currentMonster, hp: 0 } });
+  const next = tick(gameReducer(killed, { type: 'MONSTER_DEATH_DONE' }));
+  assert.equal(next.currentMonster.stunRemaining ?? 0, 0);
+});
+
+test('a tick straddling stun expiry only exposes the hero for the unstunned part', () => {
+  const state = createInitialState();
+  const hero = state.heroes[0];
+  hero.baseStats.hp = hero.baseStats.maxHp = 1000;
+  hero.baseStats.speed = 0;
+  state.currentMonster = { ...state.currentMonster, hp: 1000, maxHp: 1000, attack: 400, stunRemaining: 0.05 };
+  const next = gameReducer(state, { type: 'TICK', dt: 100 });
+  const expectedHp = 1000 - (400 * 0.05 * 0.5 - getHeroStats(hero, state).defense * 0.2) + 2;
+  assert.ok(Math.abs(next.heroes[0].baseStats.hp - expectedHp) < 1e-8);
+  assert.equal(next.currentMonster.stunRemaining, 0);
+});
