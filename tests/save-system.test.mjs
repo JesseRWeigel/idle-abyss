@@ -627,3 +627,46 @@ test('Sacred Barrier strengthens the active party and reduces incoming damage fo
     Math.random = random;
   }
 });
+
+test('Arcane Surge doubles the mage attack for three seconds without buffing allies or offline gold', () => {
+  let state = createInitialState();
+  state.gold = 100000;
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'sorceress' });
+  const surge = s => gameReducer(s, { type: 'USE_SKILL', heroId: 'sorceress', skillId: 'arcane_surge' });
+  assert.equal(surge(state).heroes[1].skills[2].currentCooldown, 0);
+  for (let i = 0; i < 11; i++) state = gameReducer(state, { type: 'UPGRADE_HERO', heroId: 'sorceress' });
+  state.currentMonster = { ...state.currentMonster, hp: 100000, maxHp: 100000, defense: 0 };
+  for (const hero of state.heroes.slice(0, 2)) {
+    hero.baseStats.speed = 100;
+    hero.baseStats.critChance = 0;
+  }
+  const [knight, mage] = state.heroes.slice(0, 2);
+  mage.baseStats.attack = 20; // exactly 53 ATK at level 12
+  const base = [knight, mage].map(hero => getHeroStats(hero, state).attack);
+  const random = Math.random;
+  const now = Date.now;
+  Math.random = () => 0.99;
+  Date.now = () => 3600000;
+  try {
+    let boosted = surge(state);
+    assert.equal(boosted.heroes[1].skills[2].currentCooldown, 20);
+    assert.equal(getHeroStats(boosted.heroes[0], boosted).attack, base[0]);
+    assert.equal(getHeroStats(boosted.heroes[1], boosted).attack, base[1] * 2);
+    assert.match(boosted.combatLog[0].text, /ATK \+100% for 3s/);
+    assert.equal(calculateOfflineEarnings({ ...boosted, lastOnlineTime: 0 }).gold,
+      calculateOfflineEarnings({ ...state, lastOnlineTime: 0 }).gold);
+    for (let i = 0; i < 30; i++) {
+      if (i === 15) boosted = roundTrip(boosted);
+      const priorHp = boosted.currentMonster.hp;
+      boosted = gameReducer(boosted, { type: 'TICK', dt: 100 });
+      assert.equal(priorHp - boosted.currentMonster.hp, base[0] + base[1] * 2);
+    }
+    const expired = gameReducer(boosted, { type: 'TICK', dt: 100 });
+    assert.equal(boosted.currentMonster.hp - expired.currentMonster.hp, base[0] + base[1]);
+    assert.equal(expired.dps, gameReducer(state, { type: 'TICK', dt: 100 }).dps);
+    assert.ok(expired.heroes[1].skills[2].currentCooldown > 0);
+  } finally {
+    Math.random = random;
+    Date.now = now;
+  }
+});

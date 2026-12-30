@@ -69,11 +69,19 @@ function getTeamDefenseMultiplier(state: GameState): number {
   return skill.currentCooldown > skill.cooldown - 5 + 1e-9 ? 1 + (skill.effectValue ?? 0.8) : 1;
 }
 
+// Arcane Surge is a personal attack buff, not a second team-wide War Cry.
+// Derive its three-second window from the same cooldown stored in saves.
+function getPersonalAttackMultiplier(hero: Hero): number {
+  const surge = hero.skills.find(skill => skill.id === 'arcane_surge');
+  return hero.unlocked && surge && hero.level >= surge.unlockLevel &&
+    surge.currentCooldown > surge.cooldown - 3 + 1e-9 ? 1 + (surge.effectValue ?? 1) : 1;
+}
+
 function calculateDPS(state: GameState, includeTemporaryBuffs = true): number {
   const heroes = getActiveHeroes(state);
   let totalDps = 0;
   for (const hero of heroes) {
-    const stats = getHeroStats(hero, state, includeTemporaryBuffs ? getTeamAttackMultiplier(state) : 1);
+    const stats = getHeroStats(hero, state, includeTemporaryBuffs ? getTeamAttackMultiplier(state) : 1, includeTemporaryBuffs ? getPersonalAttackMultiplier(hero) : 1);
     const baseDmg = Math.max(1, stats.attack - (state.currentMonster?.defense ?? 0) * 0.3);
     const avgCrit = 1 + stats.critChance * (stats.critDamage - 1);
     const hitsPerSec = stats.speed / 10;
@@ -155,6 +163,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       // of five-second War Cry and Sacred Barrier at the game's 100ms rate.
       const attackMultiplier = getTeamAttackMultiplier(s);
       const defenseMultiplier = getTeamDefenseMultiplier(s);
+      const personalAttackMultipliers = new Map(s.heroes.map(hero => [hero.id, getPersonalAttackMultiplier(hero)]));
 
       // Cooldowns measure game time, independent of party membership or enemy
       // transitions. The hero panel allows skills for any unlocked hero.
@@ -194,7 +203,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       for (const hero of activeHeroes) {
         if (!s.currentMonster || s.currentMonster.hp <= 0) break;
 
-        const stats = getHeroStats(hero, s, attackMultiplier);
+        const stats = getHeroStats(hero, s, attackMultiplier, personalAttackMultipliers.get(hero.id));
         // Speed gear can push the expected rate above one attack per tick.
         // Award guaranteed whole attacks plus the same fractional chance used
         // at low speed. Bound the loop for extreme or malformed save values.
@@ -529,6 +538,11 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         const tapMult = getPrestigeMultiplier(s.prestigeUpgrades, 'tap');
         s.tapDamage = Math.floor((5 + s.dps * 0.1) * tapMult);
         addLog(s, `✨ ${hero.name} uses ${skill.name}! Team ATK +50% for 5s`, 'skill');
+      } else if (skill.id === 'arcane_surge') {
+        s.dps = calculateDPS(s);
+        const tapMult = getPrestigeMultiplier(s.prestigeUpgrades, 'tap');
+        s.tapDamage = Math.floor((5 + s.dps * 0.1) * tapMult);
+        addLog(s, `✨ ${hero.name} uses ${skill.name}! ATK +100% for 3s`, 'skill');
       } else if (skill.id === 'barrier') {
         addLog(s, `✨ ${hero.name} uses ${skill.name}! Team DEF +80% for 5s`, 'skill');
       } else if (skill.effect === 'heal') {
@@ -701,7 +715,7 @@ export function getHeroUpgradeCost(hero: Hero): number {
   return heroUpgradeCost(hero);
 }
 
-export function getHeroStats(hero: Hero, state: GameState, teamAttackMultiplier = getTeamAttackMultiplier(state)) {
+export function getHeroStats(hero: Hero, state: GameState, teamAttackMultiplier = getTeamAttackMultiplier(state), personalAttackMultiplier = getPersonalAttackMultiplier(hero)) {
   const active = state.activeHeroIds.includes(hero.id);
-  return getHeroEffectiveStats(hero, state.prestigeUpgrades, active ? teamAttackMultiplier : 1, active ? getTeamDefenseMultiplier(state) : 1);
+  return getHeroEffectiveStats(hero, state.prestigeUpgrades, (active ? teamAttackMultiplier : 1) * personalAttackMultiplier, active ? getTeamDefenseMultiplier(state) : 1);
 }
