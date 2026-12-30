@@ -1,6 +1,7 @@
 import { useRef, useCallback, useEffect, useState } from 'react';
 import { GameState, GameAction } from '../engine/types';
 import { formatNumber } from '../engine/format';
+import { getPoisonRemainingMs } from '../engine/gameEngine';
 import { getFloorName, getFloorColor } from '../data/monsters';
 import { playSound } from '../engine/sounds';
 import { Particles } from './Particles';
@@ -74,6 +75,7 @@ export function DungeonView({ state, dispatch }: Props) {
     }
   }, [dispatch, state.monsterDying]);
 
+  const poisonRemainingMs = monster ? getPoisonRemainingMs(monster) : 0;
   const hpPercent = monster ? Math.max(0, (monster.hp / monster.maxHp) * 100) : 0;
   const progressPercent = state.monstersOnFloor > 0
     ? ((state.monstersOnFloor - Math.max(0, state.monstersRemainingOnFloor)) / state.monstersOnFloor) * 100
@@ -191,6 +193,9 @@ export function DungeonView({ state, dispatch }: Props) {
               </div>
               {!state.monsterDying && monster.hp > 0 && (monster.stunRemaining ?? 0) > 0 && (
                 <div className="text-xs text-crystal-400 font-medium">Stunned · {(Math.ceil((monster.stunRemaining ?? 0) * 10 - 1e-9) / 10).toFixed(1)}s</div>
+              )}
+              {!state.monsterDying && monster.hp > 0 && poisonRemainingMs > 0 && (
+                <div className="text-xs text-emerald-400 font-medium">Poisoned · {(Math.ceil(poisonRemainingMs / 100) / 10).toFixed(1)}s</div>
               )}
               <div className="text-[10px] opacity-30 mt-0.5">
                 Floor {state.currentFloor} · {monster.isBoss ? 'Boss' : 'Monster'}

@@ -5,6 +5,8 @@ import { createPrestigeUpgrades, canPrestige, calculatePrestigeShards, getPresti
 import { createAchievements } from '../data/achievements';
 import { generateEquipment, getEquipmentSellValue } from '../data/equipment';
 
+const POISON_DURATION_MS = 5000;
+
 let logId = 0;
 function addLog(state: GameState, text: string, type: CombatLog['type']): void {
   state.combatLog.unshift({ id: logId++, text, type, timestamp: Date.now() });
@@ -133,6 +135,13 @@ export function createInitialState(): GameState {
   return state;
 }
 
+export function getPoisonRemainingMs(monster: Monster): number {
+  const poison = monster.poison;
+  if (!poison || !Number.isFinite(poison.totalDamage) || poison.totalDamage <= 0 ||
+      !Number.isFinite(poison.elapsedMs) || poison.elapsedMs < 0) return 0;
+  return Math.max(0, POISON_DURATION_MS - poison.elapsedMs);
+}
+
 export function hasLivingMonster(state: GameState): boolean {
   return !state.monsterDying && state.currentMonster !== null && state.currentMonster.hp > 0;
 }
@@ -197,6 +206,26 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       }
 
       if (!s.currentMonster) return s;
+
+      // Advance the poison on this encounter before ordinary attacks. The
+      // difference of cumulative damage budgets preserves whole damage across
+      // small ticks, partial ticks and reloads without leaking into another enemy.
+      const poison = s.currentMonster.poison;
+      if (poison) {
+        const remainingMs = getPoisonRemainingMs(s.currentMonster);
+        if (s.currentMonster.hp > 0 && remainingMs > 0) {
+          const elapsedMs = Math.min(POISON_DURATION_MS, poison.elapsedMs + Math.max(0, action.dt));
+          const damage = Math.floor(poison.totalDamage * elapsedMs / POISON_DURATION_MS) -
+            Math.floor(poison.totalDamage * poison.elapsedMs / POISON_DURATION_MS);
+          s.currentMonster = {
+            ...s.currentMonster,
+            hp: s.currentMonster.hp - damage,
+            poison: elapsedMs < POISON_DURATION_MS ? { ...poison, elapsedMs } : undefined,
+          };
+        } else {
+          s.currentMonster = { ...s.currentMonster, poison: undefined };
+        }
+      }
 
       // Combat tick — each active hero attacks
       const activeHeroes = getActiveHeroes(s);
@@ -561,6 +590,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           h.baseStats.hp = Math.min(h.baseStats.maxHp, h.baseStats.hp + healAmount);
         }
         addLog(s, `✨ ${hero.name} uses ${skill.name}! Healed ${healAmount} HP`, 'skill');
+      } else if (skill.id === 'poison') {
+        // Preserve the previous attack-scaled damage budget, but deliver it
+        // over the advertised five seconds rather than as an instant strike.
+        const stats = getHeroStats(hero, s);
+        const totalDamage = Math.floor(skill.damage * (stats.attack / 15));
+        s.currentMonster = { ...s.currentMonster, poison: { totalDamage, elapsedMs: 0 } };
+        addLog(s, `☠️ ${hero.name} uses ${skill.name}! ${totalDamage} damage over 5s`, 'skill');
       } else if (skill.damage > 0) {
         const stats = getHeroStats(hero, s);
         const isCrit = skill.id === 'backstab';
