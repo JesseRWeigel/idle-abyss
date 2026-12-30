@@ -859,3 +859,26 @@ test('poison does not suppress normal attacks, inflate offline earnings, or carr
     Date.now = now;
   }
 });
+
+test('Snipe delivers its advertised critical strike with equipped critical damage even at zero crit chance', () => {
+  let state = createInitialState();
+  state.gold = 15000;
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'archer' });
+  const archer = state.heroes.find(hero => hero.id === 'archer');
+  archer.baseStats.critChance = 0;
+  archer.equipment.accessory = { id: 'fixture', name: 'Test Charm', slot: 'accessory', rarity: 'common', stats: { critDamage: 0.5 } };
+  state.currentMonster = { ...state.currentMonster, hp: 10000, maxHp: 10000, defense: 0 };
+  const snipe = s => gameReducer(s, { type: 'USE_SKILL', heroId: 'archer', skillId: 'snipe' });
+  assert.equal(snipe(state).currentMonster.hp, 10000, 'skill is still locked');
+  archer.level = 8;
+  const stats = getHeroStats(archer, state);
+  const expected = Math.floor(archer.skills[1].damage * stats.attack * stats.critDamage / 15);
+  const cast = snipe(state);
+  assert.equal(state.currentMonster.hp - cast.currentMonster.hp, expected);
+  assert.ok(cast.events.includes('criticalHit'));
+  assert.match(cast.combatLog[0].text, new RegExp(expected + ' critical damage!'));
+  assert.equal(cast.floatingNumbers.at(-1).type, 'crit');
+  assert.equal(cast.floatingNumbers.at(-1).value, expected + '!');
+  assert.equal(cast.heroes.find(hero => hero.id === 'archer').skills[1].currentCooldown, 12);
+  assert.equal(snipe(cast).currentMonster.hp, cast.currentMonster.hp, 'cooldown prevents repeated strikes');
+});
