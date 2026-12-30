@@ -670,3 +670,24 @@ test('Arcane Surge doubles the mage attack for three seconds without buffing all
     Date.now = now;
   }
 });
+
+test('Backstab is a guaranteed critical strike using the rogue’s equipped critical damage', () => {
+  let state = createInitialState();
+  state.gold = 5000;
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'shadow' });
+  const rogue = state.heroes.find(hero => hero.id === 'shadow');
+  rogue.baseStats.critChance = 0; // critical strike does not depend on the random roll
+  rogue.equipment.accessory = { id: 'fixture', name: 'Test Charm', slot: 'accessory', rarity: 'common', stats: { critDamage: 0.5 } };
+  state.currentMonster = { ...state.currentMonster, hp: 10000, maxHp: 10000, defense: 0 };
+  const stats = getHeroStats(rogue, state);
+  const expected = Math.floor(rogue.skills[0].damage * stats.attack * stats.critDamage / 15);
+  const backstab = s => gameReducer(s, { type: 'USE_SKILL', heroId: 'shadow', skillId: 'backstab' });
+  const cast = backstab(state);
+  assert.equal(state.currentMonster.hp - cast.currentMonster.hp, expected);
+  assert.ok(cast.events.includes('criticalHit'));
+  assert.match(cast.combatLog[0].text, /242 critical damage!/);
+  assert.equal(cast.floatingNumbers.at(-1).type, 'crit');
+  assert.equal(cast.floatingNumbers.at(-1).value, `${expected}!`);
+  assert.equal(cast.heroes.find(hero => hero.id === 'shadow').skills[0].currentCooldown, 7);
+  assert.equal(backstab(cast).currentMonster.hp, cast.currentMonster.hp);
+});
