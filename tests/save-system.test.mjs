@@ -758,3 +758,104 @@ test('a tick straddling stun expiry only exposes the hero for the unstunned part
   assert.ok(Math.abs(next.heroes[0].baseStats.hp - expectedHp) < 1e-8);
   assert.equal(next.currentMonster.stunRemaining, 0);
 });
+
+function poisonFixture() {
+  const state = createInitialState();
+  const rogue = state.heroes.find(hero => hero.id === 'shadow');
+  rogue.unlocked = true;
+  rogue.level = 5;
+  // Suppress regular attacks to measure the damage-over-time skill alone.
+  state.activeHeroIds = [];
+  state.currentMonster = { ...state.currentMonster, hp: 100000, maxHp: 100000, defense: 0 };
+  return state;
+}
+const castPoison = state => gameReducer(state, { type: 'USE_SKILL', heroId: 'shadow', skillId: 'poison' });
+
+test('Venomous Blade spreads its attack-scaled damage across five seconds, including a save and reload', async () => {
+  const state = poisonFixture();
+  const rogue = state.heroes.find(hero => hero.id === 'shadow');
+  const skill = rogue.skills.find(skill => skill.id === 'poison');
+  const totalDamage = Math.floor(skill.damage * (getHeroStats(rogue, state).attack / 15));
+  const startingHp = state.currentMonster.hp;
+  let poisoned = castPoison(state);
+  assert.equal(poisoned.currentMonster.hp, startingHp, 'poison is not an instant strike');
+  assert.equal(poisoned.heroes.find(h => h.id === 'shadow').skills.find(s => s.id === 'poison').currentCooldown, skill.cooldown);
+  assert.equal(state.currentMonster.poison, undefined);
+  assert.match(poisoned.combatLog[0].text, /over 5s/);
+  const { DungeonView } = await server.ssrLoadModule('/src/components/DungeonView.tsx');
+  assert.match(renderToStaticMarkup(createElement(DungeonView, { state: poisoned, dispatch() {} })), /Poisoned/);
+  for (let i = 1; i <= 50; i++) {
+    if (i === 26) poisoned = roundTrip(poisoned);
+    poisoned = gameReducer(poisoned, { type: 'TICK', dt: 100 });
+    assert.equal(startingHp - poisoned.currentMonster.hp, Math.floor(totalDamage * i / 50));
+  }
+  assert.equal(poisoned.currentMonster.poison, undefined);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(DungeonView, { state: poisoned, dispatch() {} })), /Poisoned/);
+  assert.equal(gameReducer(poisoned, { type: 'TICK', dt: 100 }).currentMonster.hp, poisoned.currentMonster.hp);
+});
+
+test('poison expires at the enemy boundary, grants one kill, and does not repeat after reload', () => {
+  const state = poisonFixture();
+  state.currentMonster.hp = 1;
+  const poisoned = castPoison(state);
+  assert.equal(poisoned.currentMonster.hp, 1, 'the cast itself does not kill');
+  const killed = gameReducer(poisoned, { type: 'TICK', dt: 5000 });
+  assert.equal(killed.monsterDying, true);
+  assert.equal(killed.monstersKilled, 1);
+  const next = tick(roundTrip(killed));
+  assert.ok(next.currentMonster.hp > 0);
+  assert.equal(next.currentMonster.poison, undefined);
+  assert.equal(next.monstersKilled, 1);
+  assert.equal(next.gold, killed.gold);
+});
+
+test('poison damage honors partial final ticks and never applies to a legacy save lacking a poison status', () => {
+  const state = poisonFixture();
+  const rogue = state.heroes.find(h => h.id === 'shadow');
+  const skill = rogue.skills.find(s => s.id === 'poison');
+  const damage = Math.floor(skill.damage * (getHeroStats(rogue, state).attack / 15));
+  const cast = castPoison(state);
+  const almost = gameReducer(cast, { type: 'TICK', dt: 4950 });
+  assert.equal(almost.currentMonster.hp, state.currentMonster.hp - Math.floor(damage * 4950 / 5000));
+  const expired = gameReducer(almost, { type: 'TICK', dt: 200 });
+  assert.equal(expired.currentMonster.hp, state.currentMonster.hp - damage);
+  assert.equal(expired.currentMonster.poison, undefined);
+  // Older versions put the skill on cooldown after dealing instant damage.
+  const legacyState = poisonFixture();
+  legacyState.currentMonster.hp -= damage;
+  legacyState.heroes.find(h => h.id === 'shadow').skills.find(s => s.id === 'poison').currentCooldown = 10;
+  const legacy = roundTrip(legacyState);
+  assert.equal(gameReducer(legacy, { type: 'TICK', dt: 5000 }).currentMonster.hp, legacy.currentMonster.hp);
+});
+
+test('poison does not suppress normal attacks, inflate offline earnings, or carry over when another hit kills the enemy', () => {
+  const state = poisonFixture();
+  const hero = state.heroes[0];
+  state.activeHeroIds = [hero.id];
+  hero.baseStats.speed = 100; // exactly one normal attack per 100 ms.
+  hero.baseStats.critChance = 0;
+  const damage = getHeroStats(hero, state).attack;
+  const rogue = state.heroes.find(h => h.id === 'shadow');
+  const total = Math.floor(rogue.skills.find(s => s.id === 'poison').damage * (getHeroStats(rogue, state).attack / 15));
+  const cast = castPoison(state);
+  assert.deepEqual(castPoison(cast).currentMonster.poison, cast.currentMonster.poison, 'cooldown prevents a second cast');
+  const random = Math.random;
+  const now = Date.now;
+  Math.random = () => 0.99;
+  Date.now = () => 120000;
+  try {
+    assert.equal(calculateOfflineEarnings({ ...cast, lastOnlineTime: 0 }).gold,
+      calculateOfflineEarnings({ ...state, lastOnlineTime: 0 }).gold);
+    const ticked = gameReducer(cast, { type: 'TICK', dt: 100 });
+    assert.equal(cast.currentMonster.hp - ticked.currentMonster.hp, damage + Math.floor(total / 50));
+    const vulnerable = { ...ticked, currentMonster: { ...ticked.currentMonster, hp: 5 } };
+    const dead = gameReducer(vulnerable, { type: 'TICK', dt: 100 });
+    assert.equal(dead.monstersKilled, 1);
+    const next = tick(gameReducer(dead, { type: 'MONSTER_DEATH_DONE' }));
+    assert.equal(next.currentMonster.poison, undefined);
+    assert.equal(next.monstersKilled, 1);
+  } finally {
+    Math.random = random;
+    Date.now = now;
+  }
+});

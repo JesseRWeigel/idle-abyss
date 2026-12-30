@@ -70,6 +70,8 @@ export interface Monster {
   isBoss: boolean;
   /** Remaining seconds of inability to retaliate; absent in older saves. */
   stunRemaining?: number;
+  /** Venomous Blade damage budget and elapsed game time, scoped to this enemy. */
+  poison?: { totalDamage: number; elapsedMs: number };
 }
 
 export interface DungeonFloor {
