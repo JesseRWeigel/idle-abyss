@@ -1,5 +1,5 @@
 import { GameState, GameAction, Hero, Monster, CombatLog } from './types';
-import { createAllHeroes, getHeroUnlockCost } from '../data/heroes';
+import { BLOOD_FRENZY_DURATION, createAllHeroes, getHeroUnlockCost } from '../data/heroes';
 import { spawnMonster, getMonstersPerFloor } from '../data/monsters';
 import { createPrestigeUpgrades, canPrestige, calculatePrestigeShards, getPrestigeUpgradeCost, getPrestigeMultiplier, getPrestigeFlat } from '../data/prestige';
 import { createAchievements } from '../data/achievements';
@@ -71,9 +71,22 @@ function getTeamDefenseMultiplier(state: GameState): number {
   return skill.currentCooldown > skill.cooldown - 5 + 1e-9 ? 1 + (skill.effectValue ?? 0.8) : 1;
 }
 
-// Arcane Surge is a personal attack buff, not a second team-wide War Cry.
-// Derive its three-second window from the same cooldown stored in saves.
+// Blood Frenzy is personal, and its five-second window is derived from
+// the existing cooldown so the buff and defense penalty survive a reload.
+function getActiveFrenzy(hero: Hero) {
+  const frenzy = hero.id === 'berserker' && hero.skills.find(skill => skill.id === 'frenzy');
+  return hero.unlocked && frenzy && hero.level >= frenzy.unlockLevel &&
+    frenzy.currentCooldown > frenzy.cooldown - BLOOD_FRENZY_DURATION + 1e-9 ? frenzy : undefined;
+}
+
+function getPersonalDefenseMultiplier(hero: Hero): number {
+  return getActiveFrenzy(hero) ? 0.5 : 1;
+}
+
 function getPersonalAttackMultiplier(hero: Hero): number {
+  const frenzy = getActiveFrenzy(hero);
+  if (frenzy) return 1 + (frenzy.effectValue ?? 2);
+  // Arcane Surge has a three-second personal attack window.
   const surge = hero.skills.find(skill => skill.id === 'arcane_surge');
   return hero.unlocked && surge && hero.level >= surge.unlockLevel &&
     surge.currentCooldown > surge.cooldown - 3 + 1e-9 ? 1 + (surge.effectValue ?? 1) : 1;
@@ -173,6 +186,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       const attackMultiplier = getTeamAttackMultiplier(s);
       const defenseMultiplier = getTeamDefenseMultiplier(s);
       const personalAttackMultipliers = new Map(s.heroes.map(hero => [hero.id, getPersonalAttackMultiplier(hero)]));
+      const personalDefenseMultipliers = new Map(s.heroes.map(hero => [hero.id, getPersonalDefenseMultiplier(hero)]));
 
       // Cooldowns measure game time, independent of party membership or enemy
       // transitions. The hero panel allows skills for any unlocked hero.
@@ -281,7 +295,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         }
         for (const hero of activeHeroes) {
           const monsterDmg = attackTime > 1e-9
-            ? Math.max(1, s.currentMonster.attack * attackTime * 0.5 - getHeroEffectiveStats(hero, s.prestigeUpgrades, 1, defenseMultiplier).defense * 0.2)
+            ? Math.max(1, s.currentMonster.attack * attackTime * 0.5 - getHeroEffectiveStats(hero, s.prestigeUpgrades, 1, defenseMultiplier * (personalDefenseMultipliers.get(hero.id) ?? 1)).defense * 0.2)
             : 0;
           hero.baseStats.hp = Math.max(0, hero.baseStats.hp - monsterDmg);
 
@@ -582,6 +596,11 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         const tapMult = getPrestigeMultiplier(s.prestigeUpgrades, 'tap');
         s.tapDamage = Math.floor((5 + s.dps * 0.1) * tapMult);
         addLog(s, `✨ ${hero.name} uses ${skill.name}! ATK +100% for 3s`, 'skill');
+      } else if (skill.id === 'frenzy') {
+        s.dps = calculateDPS(s);
+        const tapMult = getPrestigeMultiplier(s.prestigeUpgrades, 'tap');
+        s.tapDamage = Math.floor((5 + s.dps * 0.1) * tapMult);
+        addLog(s, `✨ ${hero.name} uses ${skill.name}! ATK +200%, DEF -50% for ${BLOOD_FRENZY_DURATION}s`, 'skill');
       } else if (skill.id === 'barrier') {
         addLog(s, `✨ ${hero.name} uses ${skill.name}! Team DEF +80% for 5s`, 'skill');
       } else if (skill.effect === 'heal') {
@@ -777,5 +796,5 @@ export function getHeroUpgradeCost(hero: Hero): number {
 
 export function getHeroStats(hero: Hero, state: GameState, teamAttackMultiplier = getTeamAttackMultiplier(state), personalAttackMultiplier = getPersonalAttackMultiplier(hero)) {
   const active = state.activeHeroIds.includes(hero.id);
-  return getHeroEffectiveStats(hero, state.prestigeUpgrades, (active ? teamAttackMultiplier : 1) * personalAttackMultiplier, active ? getTeamDefenseMultiplier(state) : 1);
+  return getHeroEffectiveStats(hero, state.prestigeUpgrades, (active ? teamAttackMultiplier : 1) * personalAttackMultiplier, (active ? getTeamDefenseMultiplier(state) : 1) * getPersonalDefenseMultiplier(hero));
 }

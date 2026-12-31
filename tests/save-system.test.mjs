@@ -909,3 +909,66 @@ test('Divine Light restores 30% of each active hero’s own health and reports a
   assert.equal(knight.baseStats.hp, 50);
   assert.deepEqual(use(healed).heroes, healed.heroes, 'cooldown prevents repeated healing');
 });
+
+test('Blood Frenzy triples personal attack and halves defense for five seconds, including after a save', async () => {
+  let state = createInitialState();
+  state.gold = 100000;
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'berserker' });
+  const frenzy = s => gameReducer(s, { type: 'USE_SKILL', heroId: 'berserker', skillId: 'frenzy' });
+  const warrior = s => s.heroes.find(hero => hero.id === 'berserker');
+  const skill = s => warrior(s).skills.find(sk => sk.id === 'frenzy');
+  state.currentMonster = { ...state.currentMonster, hp: 100000, maxHp: 100000, attack: 400, defense: 0 };
+  warrior(state).equipment.armor = { id: 'armor', name: 'Armor', slot: 'armor', rarity: 'common', level: 1, emoji: '🛡️', stats: { defense: 17 } };
+  for (const hero of [state.heroes[0], warrior(state)]) {
+    hero.baseStats.speed = 100;
+    hero.baseStats.critChance = 0;
+    hero.baseStats.hp = hero.baseStats.maxHp = 1000;
+  }
+  const knightATK = getHeroStats(state.heroes[0], state).attack;
+  const base = getHeroStats(warrior(state), state);
+  assert.equal(base.defense, 20);
+  const random = Math.random;
+  const now = Date.now;
+  Math.random = () => 0.99;
+  Date.now = () => 3600000;
+  try {
+    let boosted = frenzy(state);
+    assert.equal(skill(boosted).currentCooldown, 10);
+    assert.equal(getHeroStats(warrior(boosted), boosted).attack, base.attack * 3);
+    assert.equal(getHeroStats(warrior(boosted), boosted).defense, base.defense / 2);
+    assert.equal(getHeroStats(boosted.heroes[0], boosted).attack, knightATK);
+    assert.equal(getHeroStats(boosted.heroes[0], boosted).defense, getHeroStats(state.heroes[0], state).defense);
+    assert.match(boosted.combatLog[0].text, /ATK \+200%, DEF -50% for 5s/);
+    // Existing saves retain skill descriptions; refresh the old tooltip without
+    // changing the saved cooldown or unrelated hero progress.
+    skill(boosted).description = '+200% ATK, -50% DEF';
+    boosted = roundTrip(boosted);
+    assert.equal(skill(boosted).currentCooldown, 10);
+    const { HeroPanel } = await server.ssrLoadModule('/src/components/HeroPanel.tsx');
+    const markup = renderToStaticMarkup(createElement(HeroPanel, { state: boosted, dispatch() {} }));
+    assert.match(markup, /Blood Frenzy: \+200% ATK, -50% DEF for 5s/);
+    assert.match(markup, /class="text-ruby-400">90<\/span>/);
+    assert.match(markup, /class="text-soul-400">10<\/span>/);
+    assert.equal(calculateOfflineEarnings({ ...boosted, lastOnlineTime: 0 }).gold,
+      calculateOfflineEarnings({ ...state, lastOnlineTime: 0 }).gold);
+    // Compare to the unbuffed next tick: less defense means 2 more damage.
+    const ordinary = gameReducer(state, { type: 'TICK', dt: 100 });
+    for (let i = 0; i < 50; i++) {
+      if (i === 25) boosted = roundTrip(boosted);
+      const prior = boosted;
+      boosted = gameReducer(boosted, { type: 'TICK', dt: 100 });
+      assert.equal(prior.currentMonster.hp - boosted.currentMonster.hp, knightATK + base.attack * 3);
+      assert.ok(Math.abs(warrior(prior).baseStats.hp - warrior(boosted).baseStats.hp - 16) < 1e-8);
+      if (i === 0) assert.equal(warrior(ordinary).baseStats.hp - warrior(boosted).baseStats.hp, 2);
+    }
+    const expired = gameReducer(boosted, { type: 'TICK', dt: 100 });
+    assert.equal(boosted.currentMonster.hp - expired.currentMonster.hp, knightATK + base.attack);
+    assert.ok(Math.abs(warrior(boosted).baseStats.hp - warrior(expired).baseStats.hp - 14) < 1e-8);
+    assert.ok(skill(expired).currentCooldown > 0);
+    assert.equal(skill(frenzy(expired)).currentCooldown, skill(expired).currentCooldown);
+    assert.equal(getHeroStats(warrior(expired), expired).defense, base.defense);
+  } finally {
+    Math.random = random;
+    Date.now = now;
+  }
+});
