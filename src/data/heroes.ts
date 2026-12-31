@@ -1,5 +1,8 @@
 import { Hero, HeroClass } from '../engine/types';
 
+export const BLOOD_FRENZY_DURATION = 5;
+export const BLOOD_FRENZY_DESCRIPTION = `+200% ATK, -50% DEF for ${BLOOD_FRENZY_DURATION}s`;
+
 const heroTemplates: Array<{
   id: string;
   name: string;
@@ -90,7 +93,7 @@ const heroTemplates: Array<{
     unlockCost: 50000,
     baseStats: { hp: 150, attack: 30, defense: 3, speed: 12, critChance: 0.2, critDamage: 3.0 },
     skills: [
-      { id: 'frenzy', name: 'Blood Frenzy', description: '+200% ATK, -50% DEF', cooldown: 10, damage: 0, effect: 'buff_attack', effectValue: 2.0, unlockLevel: 1 },
+      { id: 'frenzy', name: 'Blood Frenzy', description: BLOOD_FRENZY_DESCRIPTION, cooldown: 10, damage: 0, effect: 'buff_attack', effectValue: 2.0, unlockLevel: 1 },
       { id: 'rampage', name: 'Rampage', description: 'Massive AoE cleave', cooldown: 8, damage: 70, effect: 'aoe', effectValue: 0.8, unlockLevel: 10 },
       { id: 'deathwish', name: 'Deathwish', description: 'More damage at low HP', cooldown: 15, damage: 150, unlockLevel: 20 },
     ],
