@@ -105,6 +105,12 @@ function calculateDPS(state: GameState, includeTemporaryBuffs = true): number {
   return Math.floor(totalDps);
 }
 
+function refreshCombatStats(state: GameState): GameState {
+  const dps = calculateDPS(state);
+  const tapDamage = Math.floor((5 + dps * 0.1) * getPrestigeMultiplier(state.prestigeUpgrades, 'tap'));
+  return state.dps === dps && state.tapDamage === tapDamage ? state : { ...state, dps, tapDamage };
+}
+
 export function createInitialState(): GameState {
   const heroes = createAllHeroes();
   const state: GameState = {
@@ -145,7 +151,7 @@ export function createInitialState(): GameState {
     events: [],
   };
   state.currentMonster = spawnMonster(1, false);
-  return state;
+  return refreshCombatStats(state);
 }
 
 export function getPoisonRemainingMs(monster: Monster): number {
@@ -160,6 +166,12 @@ export function hasLivingMonster(state: GameState): boolean {
 }
 
 export function gameReducer(state: GameState, action: GameAction): GameState {
+  // Party, equipment and skill changes must be reflected before another tap,
+  // even if no combat tick has occurred between the actions.
+  return refreshCombatStats(reduceGame(state, action));
+}
+
+function reduceGame(state: GameState, action: GameAction): GameState {
   // Clone state for immutability
   const s = { ...state };
   s.heroes = state.heroes.map(h => ({ ...h, baseStats: { ...h.baseStats }, equipment: { ...h.equipment }, skills: h.skills.map(sk => ({ ...sk })) }));
@@ -382,13 +394,6 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         });
       }
 
-      // Recalculate DPS
-      s.dps = calculateDPS(s);
-
-      // Update tap damage
-      const tapMult = getPrestigeMultiplier(s.prestigeUpgrades, 'tap');
-      s.tapDamage = Math.floor((5 + s.dps * 0.1) * tapMult);
-
       // Check achievements
       for (const achievement of s.achievements) {
         if (!achievement.unlocked && achievement.condition(s)) {
@@ -413,8 +418,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       if (!s.currentMonster || s.currentMonster.hp <= 0) return s;
       s.tapCount++;
 
-      const tapMult = getPrestigeMultiplier(s.prestigeUpgrades, 'tap');
-      const damage = Math.floor((5 + s.dps * 0.1) * tapMult);
+      const damage = refreshCombatStats(s).tapDamage;
       s.currentMonster = { ...s.currentMonster, hp: s.currentMonster.hp - damage };
 
       s.floatingNumbers.push({
