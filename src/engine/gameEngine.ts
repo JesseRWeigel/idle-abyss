@@ -585,11 +585,14 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       } else if (skill.id === 'barrier') {
         addLog(s, `✨ ${hero.name} uses ${skill.name}! Team DEF +80% for 5s`, 'skill');
       } else if (skill.effect === 'heal') {
-        const healAmount = Math.floor(hero.baseStats.maxHp * (skill.effectValue ?? 0.3));
+        let totalHeal = 0;
         for (const h of getActiveHeroes(s)) {
-          h.baseStats.hp = Math.min(h.baseStats.maxHp, h.baseStats.hp + healAmount);
+          const healAmount = Math.floor(h.baseStats.maxHp * (skill.effectValue ?? 0.3));
+          const previousHp = h.baseStats.hp;
+          h.baseStats.hp = Math.min(h.baseStats.maxHp, previousHp + healAmount);
+          totalHeal += Math.max(0, h.baseStats.hp - previousHp);
         }
-        addLog(s, `✨ ${hero.name} uses ${skill.name}! Healed ${healAmount} HP`, 'skill');
+        addLog(s, `✨ ${hero.name} uses ${skill.name}! Healed ${Math.round(totalHeal)} total HP`, 'skill');
       } else if (skill.id === 'poison') {
         // Preserve the previous attack-scaled damage budget, but deliver it
         // over the advertised five seconds rather than as an instant strike.
