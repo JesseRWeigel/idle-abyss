@@ -1065,3 +1065,38 @@ test('tap damage and displayed DPS reflect party and equipment actions before th
   const restored = roundTrip({ ...disabled, dps: 99999, tapDamage: 99999 });
   assert.equal(restored.currentMonster.hp - gameReducer(restored, { type: 'TAP_MONSTER' }).currentMonster.hp, 5);
 });
+
+test('valid JSON with damaged economy or progress numbers is preserved as unreadable', () => {
+  for (const [field, value] of [
+    ['gold', '100'], ['totalGold', null], ['abyssShards', -5],
+    ['currentFloor', 1.5], ['monstersRemainingOnFloor', -2],
+    ['lastOnlineTime', 'yesterday'], ['monstersKilled', {}],
+  ]) {
+    const raw = JSON.stringify({ ...createInitialState(), [field]: value });
+    storage.set('idle_abyss_save', raw);
+    const session = createSaveSession();
+    assert.equal(session.loaded, null, field);
+    assert.equal(session.initialStatus, 'unreadable', field);
+    assert.equal(session.save(createInitialState()), 'unreadable', field);
+    assert.equal(storage.get('idle_abyss_save'), raw, field);
+  }
+  // An overflowed JSON number parses as Infinity, not a syntax error.
+  const raw = '{"gold":1e400}';
+  storage.set('idle_abyss_save', raw);
+  assert.equal(createSaveSession().initialStatus, 'unreadable');
+  assert.equal(storage.get('idle_abyss_save'), raw);
+});
+
+test('valid legacy saves with absent counters and the active boss sentinel still load', () => {
+  const state = bossAtFloor(10);
+  state.gold = 1e25;
+  state.monstersRemainingOnFloor = -1;
+  const raw = JSON.parse(JSON.stringify(state));
+  delete raw.bossesKilledAtLastPrestige;
+  storage.set('idle_abyss_save', JSON.stringify(raw));
+  const session = createSaveSession();
+  assert.equal(session.initialStatus, 'saved');
+  assert.equal(session.loaded.gold, 1e25);
+  assert.equal(session.loaded.monstersRemainingOnFloor, -1);
+  assert.equal(session.loaded.bossesKilledAtLastPrestige, 0);
+});
