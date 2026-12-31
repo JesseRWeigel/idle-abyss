@@ -597,7 +597,7 @@ test('Sacred Barrier strengthens the active party and reduces incoming damage fo
     const lossAtTick = protectedState => active.map((hero, i) => {
       const current = protectedState.heroes.find(h => h.id === hero.id);
       return Math.max(1, protectedState.currentMonster.attack * 0.1 * 0.5 - boostedDefense[i] * 0.2) -
-        current.baseStats.maxHp * 0.02 * 0.1;
+        getHeroStats(current, protectedState).maxHp * 0.02 * 0.1;
     });
     for (let i = 0; i < 50; i++) {
       if (i === 20) {
@@ -618,7 +618,7 @@ test('Sacred Barrier strengthens the active party and reduces incoming damage fo
     for (let i = 0; i < active.length; i++) {
       const before = protectedState.heroes.find(h => h.id === active[i].id);
       const after = expired.heroes.find(h => h.id === active[i].id);
-      const loss = Math.max(1, 20 - baselineDefense[i] * 0.2) - before.baseStats.maxHp * 0.002;
+      const loss = Math.max(1, 20 - baselineDefense[i] * 0.2) - getHeroStats(before, protectedState).maxHp * 0.002;
       assert.ok(Math.abs(before.baseStats.hp - after.baseStats.hp - loss) < 1e-8, 'ordinary damage resumes after five seconds');
       assert.equal(getHeroStats(after, expired).defense, baselineDefense[i]);
     }
@@ -706,7 +706,9 @@ test('stun skills prevent retaliation for the advertised duration and preserve h
       caster.unlocked = true;
       caster.level = 5;
       state.activeHeroIds = [heroId];
-      caster.baseStats.hp = caster.baseStats.maxHp = 1000;
+      caster.baseStats.maxHp = 1000;
+      const fullHp = getHeroStats(caster, state).maxHp;
+      caster.baseStats.hp = fullHp;
       caster.baseStats.speed = 100;
       caster.baseStats.critChance = 0;
       state.currentMonster = { ...state.currentMonster, hp: 100000, maxHp: 100000, attack: 400, defense: 0 };
@@ -720,13 +722,13 @@ test('stun skills prevent retaliation for the advertised duration and preserve h
         if (i === 5) stunned = roundTrip(stunned);
         const previousMonsterHp = stunned.currentMonster.hp;
         stunned = gameReducer(stunned, { type: 'TICK', dt: 100 });
-        assert.equal(stunned.heroes.find(hero => hero.id === heroId).baseStats.hp, 1000, 'no enemy attacks during stun');
+        assert.equal(stunned.heroes.find(hero => hero.id === heroId).baseStats.hp, fullHp, 'no enemy attacks during stun');
         assert.ok(stunned.currentMonster.hp < previousMonsterHp, 'hero attacks continue');
       }
       assert.equal(stunned.currentMonster.stunRemaining, 0);
       assert.doesNotMatch(renderToStaticMarkup(createElement(DungeonView, { state: stunned, dispatch() {} })), /Stunned/);
       const expired = gameReducer(stunned, { type: 'TICK', dt: 100 });
-      assert.ok(expired.heroes.find(hero => hero.id === heroId).baseStats.hp < 1000, 'retaliation resumes on expiry');
+      assert.ok(expired.heroes.find(hero => hero.id === heroId).baseStats.hp < fullHp, 'retaliation resumes on expiry');
     }
   } finally {
     Math.random = random;
@@ -971,4 +973,46 @@ test('Blood Frenzy triples personal attack and halves defense for five seconds, 
     Math.random = random;
     Date.now = now;
   }
+});
+
+test('max health from equipment and Undying Will is usable in combat, not just on the hero card', async () => {
+  let state = createInitialState();
+  const hero = s => s.heroes.find(h => h.id === 'knight');
+  const armor = { id: 'hp-armor', name: 'Life Armor', emoji: '🛡️', slot: 'armor', rarity: 'common', level: 1, stats: { hp: 80 } };
+  state.inventory = [armor];
+  state.currentMonster = { ...state.currentMonster, attack: 0, stunRemaining: 100, hp: 100000, maxHp: 100000 };
+  hero(state).baseStats.speed = 0;
+  state.abyssShards = 2;
+  state = gameReducer(state, { type: 'BUY_PRESTIGE_UPGRADE', upgradeId: 'hp_mult' });
+  state = gameReducer(state, { type: 'EQUIP_ITEM', heroId: 'knight', itemId: armor.id });
+  assert.equal(getHeroStats(hero(state), state).maxHp, 224);
+  state = gameReducer(state, { type: 'TICK', dt: 1000 });
+  assert.ok(hero(state).baseStats.hp > 120, 'health regeneration must use the advertised equipment and prestige cap');
+  for (let i = 0; i < 60; i++) state = gameReducer(state, { type: 'TICK', dt: 1000 });
+  assert.equal(hero(state).baseStats.hp, 224, 'can reach displayed max HP');
+  state = roundTrip(state);
+  assert.equal(hero(state).baseStats.hp, 224, 'saved current HP retains gear health');
+  const { DungeonView } = await server.ssrLoadModule('/src/components/DungeonView.tsx');
+  const view = renderToStaticMarkup(createElement(DungeonView, { state, dispatch() {} }));
+  assert.match(view, /width:100%;background:#22c55e/);
+  state = gameReducer(state, { type: 'UNEQUIP_ITEM', heroId: 'knight', slot: 'armor' });
+  assert.equal(hero(state).baseStats.hp, 144, 'removing health gear clamps current health immediately');
+  state = gameReducer(state, { type: 'EQUIP_ITEM', heroId: 'knight', itemId: armor.id });
+  assert.equal(hero(state).baseStats.hp, 144, 'reequipping health gear is not a free heal');
+  const cleric = state.heroes.find(h => h.id === 'priestess');
+  cleric.unlocked = true;
+  state.activeHeroIds.push(cleric.id);
+  hero(state).baseStats.hp = 100;
+  state = gameReducer(state, { type: 'USE_SKILL', heroId: 'priestess', skillId: 'heal' });
+  assert.equal(hero(state).baseStats.hp, 167, 'Divine Light uses 30% of equipped and prestige max HP');
+  state.gold = 100;
+  state = gameReducer(state, { type: 'UPGRADE_HERO', heroId: 'knight' });
+  assert.equal(hero(state).baseStats.hp, getHeroStats(hero(state), state).maxHp, 'level upgrade restores effective health');
+  state = gameReducer(state, { type: 'BUY_MAX_HERO_LEVELS', heroId: 'knight' });
+  assert.equal(hero(state).baseStats.hp, getHeroStats(hero(state), state).maxHp, 'Buy Max restores effective health');
+  hero(state).xp = hero(state).xpToNext - 1;
+  hero(state).baseStats.hp = 10;
+  state.currentMonster = { ...state.currentMonster, hp: 0, xpReward: 100 };
+  state = tick(state);
+  assert.equal(hero(state).baseStats.hp, getHeroStats(hero(state), state).maxHp, 'experience level-up restores effective health');
 });
