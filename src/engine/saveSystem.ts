@@ -39,6 +39,17 @@ function restoreGame(raw: string | null): GameState | null {
 
     const data = JSON.parse(raw);
     if (data === null || typeof data !== 'object' || Array.isArray(data)) return null;
+    // A syntactically valid JSON object can still contain corrupted progress.
+    // Reject present invalid values instead of loading them into arithmetic
+    // and autosaving the resulting damage. Missing legacy fields still use defaults.
+    for (const field of ['gold', 'totalGold', 'abyssShards', 'totalAbyssShards', 'lastOnlineTime', 'lastSaveTime', 'totalPlayTime']) {
+      if (Object.hasOwn(data, field) && (!Number.isFinite(data[field]) || data[field] < 0)) return null;
+    }
+    for (const field of ['currentFloor', 'highestFloor', 'monstersOnFloor', 'monstersRemainingOnFloor', 'monstersKilled', 'bossesKilled', 'bossesKilledAtLastPrestige', 'prestigeCount', 'tapCount']) {
+      const minimum = field === 'monstersRemainingOnFloor' ? -1 :
+        field === 'currentFloor' || field === 'highestFloor' || field === 'monstersOnFloor' ? 1 : 0;
+      if (Object.hasOwn(data, field) && (!Number.isInteger(data[field]) || data[field] < minimum)) return null;
+    }
     const initial = createInitialState();
 
     // Restore achievements with their condition functions
