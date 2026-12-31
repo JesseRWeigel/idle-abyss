@@ -1,7 +1,7 @@
 import { useRef, useCallback, useEffect, useState } from 'react';
 import { GameState, GameAction } from '../engine/types';
 import { formatNumber } from '../engine/format';
-import { getPoisonRemainingMs } from '../engine/gameEngine';
+import { getHeroStats, getPoisonRemainingMs } from '../engine/gameEngine';
 import { getFloorName, getFloorColor } from '../data/monsters';
 import { playSound } from '../engine/sounds';
 import { Particles } from './Particles';
@@ -145,7 +145,7 @@ export function DungeonView({ state, dispatch }: Props) {
       {/* Hero party display */}
       <div className="flex gap-1.5 px-4 py-1.5 relative z-10">
         {activeHeroes.map(hero => {
-          const hpPct = hero.baseStats.hp / hero.baseStats.maxHp;
+          const hpPct = Math.min(1, Math.max(0, hero.baseStats.hp / getHeroStats(hero, state).maxHp));
           return (
             <div key={hero.id} className="flex flex-col items-center">
               <div

@@ -299,10 +299,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             : 0;
           hero.baseStats.hp = Math.max(0, hero.baseStats.hp - monsterDmg);
 
-          // Auto-heal when not taking damage
-          if (hero.baseStats.hp < hero.baseStats.maxHp) {
-            hero.baseStats.hp = Math.min(hero.baseStats.maxHp, hero.baseStats.hp + hero.baseStats.maxHp * 0.02 * dt);
-          }
+          // Regeneration uses the same effective max HP shown on the hero card.
+          // Current HP is an absolute amount; swapping gear cannot grant free healing.
+          const maxHp = getHeroStats(hero, s).maxHp;
+          hero.baseStats.hp = Math.min(maxHp, hero.baseStats.hp + maxHp * 0.02 * dt);
         }
       }
 
@@ -326,7 +326,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             hero.level++;
             hero.xpToNext = xpForLevel(hero.level);
             hero.baseStats.maxHp = Math.floor(hero.baseStats.maxHp * 1.12);
-            hero.baseStats.hp = hero.baseStats.maxHp;
+            hero.baseStats.hp = getHeroStats(hero, s).maxHp;
             addLog(s, `⬆️ ${hero.name} reached level ${hero.level}!`, 'level');
             s.events.push('levelUp');
           }
@@ -440,7 +440,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       hero.level++;
       hero.xpToNext = xpForLevel(hero.level);
       hero.baseStats.maxHp = Math.floor(hero.baseStats.maxHp * 1.12);
-      hero.baseStats.hp = hero.baseStats.maxHp;
+      hero.baseStats.hp = getHeroStats(hero, s).maxHp;
       hero.baseStats.attack = Math.floor(hero.baseStats.attack * 1.08);
       hero.baseStats.defense = Math.floor(hero.baseStats.defense * 1.06);
 
@@ -456,6 +456,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
       s.gold -= cost;
       hero.unlocked = true;
+      hero.baseStats.hp = getHeroStats(hero, s).maxHp;
       s.activeHeroIds.push(hero.id);
       addLog(s, `🎉 ${hero.name} has joined your party!`, 'loot');
       s.notifications.push(`🎉 ${hero.name} unlocked!`);
@@ -486,6 +487,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       }
 
       hero.equipment[item.slot] = item;
+      hero.baseStats.hp = Math.min(hero.baseStats.hp, getHeroStats(hero, s).maxHp);
       s.inventory = s.inventory.filter(i => i.id !== action.itemId);
       return s;
     }
@@ -500,6 +502,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
       s.inventory.push(item);
       hero.equipment[action.slot] = null;
+      hero.baseStats.hp = Math.min(hero.baseStats.hp, getHeroStats(hero, s).maxHp);
       return s;
     }
 
@@ -553,7 +556,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         hero.level++;
         hero.xpToNext = xpForLevel(hero.level);
         hero.baseStats.maxHp = Math.floor(hero.baseStats.maxHp * 1.12);
-        hero.baseStats.hp = hero.baseStats.maxHp;
+        hero.baseStats.hp = getHeroStats(hero, s).maxHp;
         hero.baseStats.attack = Math.floor(hero.baseStats.attack * 1.08);
         hero.baseStats.defense = Math.floor(hero.baseStats.defense * 1.06);
         bought++;
@@ -606,9 +609,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       } else if (skill.effect === 'heal') {
         let totalHeal = 0;
         for (const h of getActiveHeroes(s)) {
-          const healAmount = Math.floor(h.baseStats.maxHp * (skill.effectValue ?? 0.3));
+          const maxHp = getHeroStats(h, s).maxHp;
+          const healAmount = Math.floor(maxHp * (skill.effectValue ?? 0.3));
           const previousHp = h.baseStats.hp;
-          h.baseStats.hp = Math.min(h.baseStats.maxHp, previousHp + healAmount);
+          h.baseStats.hp = Math.min(maxHp, previousHp + healAmount);
           totalHeal += Math.max(0, h.baseStats.hp - previousHp);
         }
         addLog(s, `✨ ${hero.name} uses ${skill.name}! Healed ${Math.round(totalHeal)} total HP`, 'skill');
@@ -686,6 +690,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
       // Restore persistent data
       s.prestigeUpgrades = keepUpgrades;
+      for (const hero of s.heroes) hero.baseStats.hp = getHeroStats(hero, s).maxHp;
       s.achievements = keepAchievements;
       s.abyssShards = keepShards;
       s.totalAbyssShards = keepTotalShards;
