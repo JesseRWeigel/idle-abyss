@@ -3,6 +3,10 @@ import { Hero, HeroClass } from '../engine/types';
 export const BLOOD_FRENZY_DURATION = 5;
 export const BLOOD_FRENZY_DESCRIPTION = `+200% ATK, -50% DEF for ${BLOOD_FRENZY_DURATION}s`;
 
+export const ASSASSINATE_HP_THRESHOLD = 0.25;
+export const ASSASSINATE_MULTIPLIER = 5;
+export const ASSASSINATE_DESCRIPTION = `${ASSASSINATE_MULTIPLIER}x damage at or below ${ASSASSINATE_HP_THRESHOLD * 100}% enemy HP`;
+
 const heroTemplates: Array<{
   id: string;
   name: string;
@@ -56,7 +60,7 @@ const heroTemplates: Array<{
     skills: [
       { id: 'backstab', name: 'Backstab', description: 'Guaranteed crit strike', cooldown: 7, damage: 55, unlockLevel: 1 },
       { id: 'poison', name: 'Venomous Blade', description: 'DoT for 5s', cooldown: 12, damage: 15, unlockLevel: 5 },
-      { id: 'assassinate', name: 'Assassinate', description: '5x damage to low HP', cooldown: 18, damage: 100, unlockLevel: 15 },
+      { id: 'assassinate', name: 'Assassinate', description: ASSASSINATE_DESCRIPTION, cooldown: 18, damage: 100, unlockLevel: 15 },
     ],
   },
   {

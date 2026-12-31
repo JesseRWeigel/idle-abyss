@@ -1016,3 +1016,28 @@ test('max health from equipment and Undying Will is usable in combat, not just o
   state = tick(state);
   assert.equal(hero(state).baseStats.hp, getHeroStats(hero(state), state).maxHp, 'experience level-up restores effective health');
 });
+
+test('Assassinate delivers fivefold damage to enemies at or below 25% HP, with a clear saved tooltip', () => {
+  let state = createInitialState();
+  state.gold = 2000;
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'shadow' });
+  const rogue = state.heroes.find(h => h.id === 'shadow');
+  rogue.level = 15;
+  rogue.equipment.weapon = { id: 'fixture', name: 'Test Sword', slot: 'weapon', rarity: 'common', stats: { attack: 15 } };
+  const skill = rogue.skills.find(sk => sk.id === 'assassinate');
+  const attack = getHeroStats(rogue, state).attack;
+  const expected = Math.floor(skill.damage * attack / 15);
+  const castAt = hp => gameReducer({ ...state, currentMonster: { ...state.currentMonster, hp, maxHp: 40000 } },
+    { type: 'USE_SKILL', heroId: rogue.id, skillId: skill.id });
+  assert.equal(10001 - castAt(10001).currentMonster.hp, expected);
+  const execute = castAt(10000);
+  const amplified = Math.floor(skill.damage * attack * 5 / 15);
+  assert.equal(10000 - execute.currentMonster.hp, amplified);
+  assert.equal(execute.floatingNumbers.at(-1).value, String(amplified));
+  assert.match(execute.combatLog[0].text, /5x damage/);
+  assert.equal(execute.heroes.find(h => h.id === rogue.id).skills.find(sk => sk.id === skill.id).currentCooldown, 18);
+  assert.equal(gameReducer(execute, { type: 'USE_SKILL', heroId: rogue.id, skillId: skill.id }).currentMonster.hp, execute.currentMonster.hp);
+  skill.description = '5x damage to low HP'; // Legacy save
+  const restored = roundTrip(state);
+  assert.match(restored.heroes.find(h => h.id === rogue.id).skills.find(sk => sk.id === skill.id).description, /25%/);
+});
