@@ -882,3 +882,30 @@ test('Snipe delivers its advertised critical strike with equipped critical damag
   assert.equal(cast.heroes.find(hero => hero.id === 'archer').skills[1].currentCooldown, 12);
   assert.equal(snipe(cast).currentMonster.hp, cast.currentMonster.hp, 'cooldown prevents repeated strikes');
 });
+
+test('Divine Light restores 30% of each active hero’s own health and reports actual healing', () => {
+  const state = createInitialState();
+  const knight = state.heroes.find(h => h.id === 'knight');
+  const cleric = state.heroes.find(h => h.id === 'priestess');
+  const berserker = state.heroes.find(h => h.id === 'berserker');
+  const standby = state.heroes.find(h => h.id === 'archer');
+  for (const h of [cleric, berserker, standby]) h.unlocked = true;
+  state.activeHeroIds = [knight.id, cleric.id, berserker.id];
+  knight.baseStats.maxHp = 200;
+  knight.baseStats.hp = 50;
+  cleric.baseStats.maxHp = 100;
+  cleric.baseStats.hp = 90;
+  berserker.baseStats.maxHp = 400;
+  berserker.baseStats.hp = 100;
+  standby.baseStats.hp = 5;
+  const use = s => gameReducer(s, { type: 'USE_SKILL', heroId: 'priestess', skillId: 'heal' });
+  const healed = use(state);
+  const hp = id => healed.heroes.find(h => h.id === id).baseStats.hp;
+  assert.equal(hp(knight.id), 110);
+  assert.equal(hp(cleric.id), 100);
+  assert.equal(hp(berserker.id), 220);
+  assert.equal(hp(standby.id), 5);
+  assert.match(healed.combatLog[0].text, /190 total HP/);
+  assert.equal(knight.baseStats.hp, 50);
+  assert.deepEqual(use(healed).heroes, healed.heroes, 'cooldown prevents repeated healing');
+});
