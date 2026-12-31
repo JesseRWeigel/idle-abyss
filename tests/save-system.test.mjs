@@ -1041,3 +1041,27 @@ test('Assassinate delivers fivefold damage to enemies at or below 25% HP, with a
   const restored = roundTrip(state);
   assert.match(restored.heroes.find(h => h.id === rogue.id).skills.find(sk => sk.id === skill.id).description, /25%/);
 });
+
+test('tap damage and displayed DPS reflect party and equipment actions before the next combat tick', () => {
+  let state = createInitialState();
+  state.heroes[0].baseStats.attack = 1000;
+  state.currentMonster = { ...state.currentMonster, hp: 100000, maxHp: 100000, defense: 0 };
+  state = tick(state);
+  assert.ok(state.tapDamage > 5);
+  const disabled = gameReducer(state, { type: 'SET_ACTIVE_HERO', heroId: 'knight', active: false });
+  const tapped = gameReducer(disabled, { type: 'TAP_MONSTER' });
+  assert.equal(disabled.currentMonster.hp - tapped.currentMonster.hp, 5);
+  assert.equal(disabled.dps, 0);
+  assert.equal(disabled.tapDamage, 5);
+  const enabled = gameReducer(disabled, { type: 'SET_ACTIVE_HERO', heroId: 'knight', active: true });
+  assert.equal(enabled.tapDamage, state.tapDamage);
+  enabled.inventory = [{ id: 'damage-fixture', name: 'Test Sword', rarity: 'common', slot: 'weapon', stats: { attack: 1000 } }];
+  const equipped = gameReducer(enabled, { type: 'EQUIP_ITEM', heroId: 'knight', itemId: 'damage-fixture' });
+  assert.ok(equipped.tapDamage > enabled.tapDamage);
+  assert.equal(equipped.currentMonster.hp - gameReducer(equipped, { type: 'TAP_MONSTER' }).currentMonster.hp, equipped.tapDamage);
+  const unequipped = gameReducer(equipped, { type: 'UNEQUIP_ITEM', heroId: 'knight', slot: 'weapon' });
+  assert.equal(unequipped.tapDamage, enabled.tapDamage);
+  // Older or stale cached DPS must not determine a tap after restoring a save.
+  const restored = roundTrip({ ...disabled, dps: 99999, tapDamage: 99999 });
+  assert.equal(restored.currentMonster.hp - gameReducer(restored, { type: 'TAP_MONSTER' }).currentMonster.hp, 5);
+});
