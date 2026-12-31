@@ -33,6 +33,29 @@ export function saveGame(state: GameState): boolean {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isNonnegativeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+// The roster is used by both the first render and the combat loop. A null
+// or overflowed nested stat is not a fresh hero: keep the original save for
+// recovery rather than crashing or letting autosave persist corrupted progress.
+function validHeroProgress(hero: unknown): boolean {
+  if (!isRecord(hero) || typeof hero.id !== 'string' || typeof hero.unlocked !== 'boolean' ||
+      !isNonnegativeNumber(hero.level) || !Number.isInteger(hero.level) || hero.level < 1 ||
+      !isNonnegativeNumber(hero.xp) || !isNonnegativeNumber(hero.xpToNext) || hero.xpToNext < 1 ||
+      !isRecord(hero.baseStats) || !isRecord(hero.equipment) || !Array.isArray(hero.skills)) return false;
+  const stats = hero.baseStats;
+  if (!['hp', 'maxHp', 'attack', 'defense', 'speed', 'critChance', 'critDamage'].every(key =>
+    isNonnegativeNumber(stats[key]))) return false;
+  return hero.skills.every(skill =>
+    isRecord(skill) && typeof skill.id === 'string' && isNonnegativeNumber(skill.currentCooldown));
+}
+
 function restoreGame(raw: string | null): GameState | null {
   try {
     if (raw === null) return null;
@@ -50,6 +73,7 @@ function restoreGame(raw: string | null): GameState | null {
         field === 'currentFloor' || field === 'highestFloor' || field === 'monstersOnFloor' ? 1 : 0;
       if (Object.hasOwn(data, field) && (!Number.isInteger(data[field]) || data[field] < minimum)) return null;
     }
+    if (Object.hasOwn(data, 'heroes') && (!Array.isArray(data.heroes) || !data.heroes.every(validHeroProgress))) return null;
     const initial = createInitialState();
 
     // Restore achievements with their condition functions

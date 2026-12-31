@@ -1100,3 +1100,28 @@ test('valid legacy saves with absent counters and the active boss sentinel still
   assert.equal(session.loaded.monstersRemainingOnFloor, -1);
   assert.equal(session.loaded.bossesKilledAtLastPrestige, 0);
 });
+
+test('a damaged saved hero roster cannot crash combat or overwrite the recoverable save', () => {
+  const corruptions = [
+    ['missing stats', hero => { hero.baseStats = null; }],
+    ['overflowed attack', hero => { hero.baseStats.attack = Infinity; }],
+    ['invalid level', hero => { hero.level = null; }],
+    ['broken experience threshold', hero => { hero.xpToNext = 0; }],
+    ['lost equipment slots', hero => { hero.equipment = null; }],
+    ['missing skill list', hero => { hero.skills = null; }],
+    ['invalid cooldown', hero => { hero.skills[0].currentCooldown = null; }],
+  ];
+  for (const [label, corrupt] of corruptions) {
+    const state = createInitialState();
+    state.gold = 123;
+    corrupt(state.heroes[0]);
+    const raw = JSON.stringify(state);
+    storage.set('idle_abyss_save', raw);
+    const session = createSaveSession();
+    assert.equal(session.loaded, null, label);
+    assert.equal(session.initialStatus, 'unreadable', label);
+    const activeGame = gameReducer(createInitialState(), { type: 'TICK', dt: 100 });
+    assert.equal(session.save(activeGame), 'unreadable', label);
+    assert.equal(storage.get('idle_abyss_save'), raw, label);
+  }
+});
