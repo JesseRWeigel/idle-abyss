@@ -1,5 +1,5 @@
 import { GameState, GameAction, Hero, Monster, CombatLog } from './types';
-import { BLOOD_FRENZY_DURATION, createAllHeroes, getHeroUnlockCost } from '../data/heroes';
+import { ASSASSINATE_HP_THRESHOLD, ASSASSINATE_MULTIPLIER, BLOOD_FRENZY_DURATION, createAllHeroes, getHeroUnlockCost } from '../data/heroes';
 import { spawnMonster, getMonstersPerFloor } from '../data/monsters';
 import { createPrestigeUpgrades, canPrestige, calculatePrestigeShards, getPrestigeUpgradeCost, getPrestigeMultiplier, getPrestigeFlat } from '../data/prestige';
 import { createAchievements } from '../data/achievements';
@@ -626,9 +626,11 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       } else if (skill.damage > 0) {
         const stats = getHeroStats(hero, s);
         const isCrit = skill.id === 'backstab' || skill.id === 'snipe';
+        const executeMultiplier = skill.id === 'assassinate' &&
+          s.currentMonster.hp <= s.currentMonster.maxHp * ASSASSINATE_HP_THRESHOLD ? ASSASSINATE_MULTIPLIER : 1;
         const dmg = Math.floor(isCrit
           ? skill.damage * stats.attack * stats.critDamage / 15
-          : skill.damage * (stats.attack / 15));
+          : skill.damage * (stats.attack / 15) * executeMultiplier);
         if (isCrit) s.events.push('criticalHit');
         s.currentMonster = { ...s.currentMonster, hp: s.currentMonster.hp - dmg };
         if (skill.effect === 'stun' && s.currentMonster.hp > 0) {
@@ -637,7 +639,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         }
         const stunText = skill.effect === 'stun' && s.currentMonster.hp > 0
           ? ` Stunned for ${(s.currentMonster.stunRemaining ?? 0).toFixed(1)}s.` : '';
-        addLog(s, `💥 ${hero.name} uses ${skill.name}! ${dmg} ${isCrit ? 'critical ' : ''}damage!${stunText}`, 'skill');
+        const executeText = executeMultiplier > 1 ? ' (' + executeMultiplier + 'x damage)' : '';
+        addLog(s, `💥 ${hero.name} uses ${skill.name}! ${dmg} ${isCrit ? 'critical ' : ''}damage!${executeText}${stunText}`, 'skill');
 
         s.floatingNumbers.push({
           id: Date.now() + Math.random(),
