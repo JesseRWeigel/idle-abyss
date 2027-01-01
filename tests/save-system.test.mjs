@@ -1281,3 +1281,32 @@ test('negative health before kill accounting and legacy missing monster still re
   storage.set('idle_abyss_save', JSON.stringify(legacy));
   assert.equal(createSaveSession().loaded.currentMonster, null);
 });
+
+test('Deathwish gains damage as the berserker loses effective HP, including equipment and saved progress', () => {
+  let state = createInitialState();
+  state.gold = 50000;
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'berserker' });
+  const warrior = state.heroes.find(h => h.id === 'berserker');
+  warrior.level = 20;
+  warrior.equipment.armor = { id: 'deathwish-fixture', name: 'Test Armor', rarity: 'common', slot: 'armor', level: 1, emoji: '🛡️', stats: { hp: 350 } };
+  const stats = getHeroStats(warrior, state);
+  const skill = warrior.skills.find(sk => sk.id === 'deathwish');
+  state.currentMonster = { ...state.currentMonster, hp: 100000, maxHp: 100000 };
+  const castAt = (hp, restore = false) => {
+    warrior.baseStats.hp = hp;
+    const ready = restore ? roundTrip(state) : state;
+    return gameReducer(ready, { type: 'USE_SKILL', heroId: warrior.id, skillId: skill.id });
+  };
+  const damage = result => 100000 - result.currentMonster.hp;
+  const base = skill.damage * stats.attack / 15;
+  assert.equal(damage(castAt(stats.maxHp)), Math.floor(base));
+  assert.equal(damage(castAt(stats.maxHp / 2)), Math.floor(base * 1.5));
+  const low = castAt(0);
+  assert.equal(damage(low), Math.floor(base * 2));
+  assert.match(low.combatLog[0].text, /2x damage/);
+  assert.equal(low.heroes.find(h => h.id === warrior.id).skills.find(sk => sk.id === skill.id).currentCooldown, 15);
+  assert.equal(gameReducer(low, { type: 'USE_SKILL', heroId: warrior.id, skillId: skill.id }).currentMonster.hp, low.currentMonster.hp);
+  skill.description = 'More damage at low HP';
+  assert.equal(damage(castAt(stats.maxHp / 2, true)), Math.floor(base * 1.5));
+  assert.match(roundTrip(state).heroes.find(h => h.id === warrior.id).skills.find(sk => sk.id === skill.id).description, /2x/);
+});

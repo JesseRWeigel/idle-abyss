@@ -7,6 +7,8 @@ export const ASSASSINATE_HP_THRESHOLD = 0.25;
 export const ASSASSINATE_MULTIPLIER = 5;
 export const ASSASSINATE_DESCRIPTION = `${ASSASSINATE_MULTIPLIER}x damage at or below ${ASSASSINATE_HP_THRESHOLD * 100}% enemy HP`;
 
+export const DEATHWISH_DESCRIPTION = 'Up to 2x damage as missing HP increases';
+
 const heroTemplates: Array<{
   id: string;
   name: string;
@@ -99,7 +101,7 @@ const heroTemplates: Array<{
     skills: [
       { id: 'frenzy', name: 'Blood Frenzy', description: BLOOD_FRENZY_DESCRIPTION, cooldown: 10, damage: 0, effect: 'buff_attack', effectValue: 2.0, unlockLevel: 1 },
       { id: 'rampage', name: 'Rampage', description: 'Massive AoE cleave', cooldown: 8, damage: 70, effect: 'aoe', effectValue: 0.8, unlockLevel: 10 },
-      { id: 'deathwish', name: 'Deathwish', description: 'More damage at low HP', cooldown: 15, damage: 150, unlockLevel: 20 },
+      { id: 'deathwish', name: 'Deathwish', description: DEATHWISH_DESCRIPTION, cooldown: 15, damage: 150, unlockLevel: 20 },
     ],
   },
 ];

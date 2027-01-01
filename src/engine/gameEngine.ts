@@ -632,9 +632,14 @@ function reduceGame(state: GameState, action: GameAction): GameState {
         const isCrit = skill.id === 'backstab' || skill.id === 'snipe';
         const executeMultiplier = skill.id === 'assassinate' &&
           s.currentMonster.hp <= s.currentMonster.maxHp * ASSASSINATE_HP_THRESHOLD ? ASSASSINATE_MULTIPLIER : 1;
+        // Deathwish scales with the caster's missing effective HP, not the
+        // monster's HP or the unmodified base maximum. The full-health
+        // baseline is unchanged, and gear or prestige health counts.
+        const deathwishMultiplier = skill.id === 'deathwish' && stats.maxHp > 0
+          ? 2 - Math.min(1, Math.max(0, hero.baseStats.hp / stats.maxHp)) : 1;
         const dmg = Math.floor(isCrit
           ? skill.damage * stats.attack * stats.critDamage / 15
-          : skill.damage * (stats.attack / 15) * executeMultiplier);
+          : skill.damage * (stats.attack / 15) * executeMultiplier * deathwishMultiplier);
         if (isCrit) s.events.push('criticalHit');
         s.currentMonster = { ...s.currentMonster, hp: s.currentMonster.hp - dmg };
         if (skill.effect === 'stun' && s.currentMonster.hp > 0) {
@@ -643,7 +648,8 @@ function reduceGame(state: GameState, action: GameAction): GameState {
         }
         const stunText = skill.effect === 'stun' && s.currentMonster.hp > 0
           ? ` Stunned for ${(s.currentMonster.stunRemaining ?? 0).toFixed(1)}s.` : '';
-        const executeText = executeMultiplier > 1 ? ' (' + executeMultiplier + 'x damage)' : '';
+        const damageMultiplier = executeMultiplier * deathwishMultiplier;
+        const executeText = damageMultiplier > 1 ? ' (' + Number(damageMultiplier.toFixed(2)) + 'x damage)' : '';
         addLog(s, `💥 ${hero.name} uses ${skill.name}! ${dmg} ${isCrit ? 'critical ' : ''}damage!${executeText}${stunText}`, 'skill');
 
         s.floatingNumbers.push({
