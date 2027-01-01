@@ -41,6 +41,19 @@ function isNonnegativeNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+const EQUIP_SLOTS = ['weapon', 'armor', 'accessory'] as const;
+const EQUIP_RARITIES = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+
+// Items appear in the equipment panel and affect combat arithmetic and resale
+// value. Preserve the full save if a present item cannot safely be used.
+function validEquipment(item: unknown): boolean {
+  return isRecord(item) && typeof item.id === 'string' && typeof item.name === 'string' &&
+    typeof item.emoji === 'string' && EQUIP_SLOTS.some(slot => slot === item.slot) &&
+    EQUIP_RARITIES.some(rarity => rarity === item.rarity) &&
+    isNonnegativeNumber(item.level) && Number.isInteger(item.level) && item.level >= 1 &&
+    isRecord(item.stats) && Object.values(item.stats).every(isNonnegativeNumber);
+}
+
 // The roster is used by both the first render and the combat loop. A null
 // or overflowed nested stat is not a fresh hero: keep the original save for
 // recovery rather than crashing or letting autosave persist corrupted progress.
@@ -52,6 +65,12 @@ function validHeroProgress(hero: unknown): boolean {
   const stats = hero.baseStats;
   if (!['hp', 'maxHp', 'attack', 'defense', 'speed', 'critChance', 'critDamage'].every(key =>
     isNonnegativeNumber(stats[key]))) return false;
+  const equipment = hero.equipment;
+  if (!EQUIP_SLOTS.every(slot => {
+    const item = equipment[slot];
+    return item === undefined || item === null ||
+      (isRecord(item) && item.slot === slot && validEquipment(item));
+  })) return false;
   return hero.skills.every(skill =>
     isRecord(skill) && typeof skill.id === 'string' && isNonnegativeNumber(skill.currentCooldown));
 }
@@ -74,6 +93,7 @@ function restoreGame(raw: string | null): GameState | null {
       if (Object.hasOwn(data, field) && (!Number.isInteger(data[field]) || data[field] < minimum)) return null;
     }
     if (Object.hasOwn(data, 'heroes') && (!Array.isArray(data.heroes) || !data.heroes.every(validHeroProgress))) return null;
+    if (Object.hasOwn(data, 'inventory') && (!Array.isArray(data.inventory) || !data.inventory.every(validEquipment))) return null;
     const initial = createInitialState();
 
     // Restore achievements with their condition functions
