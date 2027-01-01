@@ -105,6 +105,10 @@ function restoreGame(raw: string | null): GameState | null {
       if (Object.hasOwn(data, field) && (!Number.isInteger(data[field]) || data[field] < minimum)) return null;
     }
     if (Object.hasOwn(data, 'heroes') && (!Array.isArray(data.heroes) || !data.heroes.every(validHeroProgress))) return null;
+    // A present party selection must be a list of hero IDs. Empty selections
+    // are intentional, and missing selections in legacy saves use defaults.
+    if (Object.hasOwn(data, 'activeHeroIds') && (!Array.isArray(data.activeHeroIds) ||
+        !data.activeHeroIds.every((id: unknown) => typeof id === 'string'))) return null;
     if (Object.hasOwn(data, 'inventory') && (!Array.isArray(data.inventory) || !data.inventory.every(validEquipment))) return null;
     if (Object.hasOwn(data, 'prestigeUpgrades') && (!Array.isArray(data.prestigeUpgrades) ||
         !data.prestigeUpgrades.every(validPrestigeUpgrade))) return null;

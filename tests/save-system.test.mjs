@@ -1213,3 +1213,31 @@ test('valid prestige purchases including capped upgrades and absent legacy field
   storage.set('idle_abyss_save', JSON.stringify(legacy));
   assert.ok(createSaveSession().loaded.prestigeUpgrades.every(upgrade => upgrade.currentLevel === 0));
 });
+
+test('damaged active party selections preserve the save and display recovery instead of crashing startup', async () => {
+  const { default: App } = await server.ssrLoadModule('/src/App.tsx');
+  for (const selection of [null, 'knight', { knight: true }, [null], ['knight', 42]]) {
+    const state = createInitialState();
+    state.gold = 123;
+    state.lastOnlineTime = Date.now() - 120000;
+    state.activeHeroIds = selection;
+    const raw = JSON.stringify(state);
+    storage.set('idle_abyss_save', raw);
+    const markup = renderToStaticMarkup(createElement(App));
+    assert.match(markup, /stored game couldn’t be loaded/, JSON.stringify(selection));
+    const session = createSaveSession();
+    assert.equal(session.loaded, null);
+    assert.equal(session.save(tick(createInitialState())), 'unreadable');
+    assert.equal(storage.get('idle_abyss_save'), raw);
+  }
+});
+
+test('intentional empty party selections and legacy absent selections still load', () => {
+  const state = createInitialState();
+  state.activeHeroIds = [];
+  assert.deepEqual(roundTrip(state).activeHeroIds, []);
+  const legacy = JSON.parse(JSON.stringify(state));
+  delete legacy.activeHeroIds;
+  storage.set('idle_abyss_save', JSON.stringify(legacy));
+  assert.deepEqual(createSaveSession().loaded.activeHeroIds, ['knight']);
+});
