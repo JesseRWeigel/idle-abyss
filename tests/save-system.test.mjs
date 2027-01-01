@@ -1241,3 +1241,43 @@ test('intentional empty party selections and legacy absent selections still load
   storage.set('idle_abyss_save', JSON.stringify(legacy));
   assert.deepEqual(createSaveSession().loaded.activeHeroIds, ['knight']);
 });
+
+test('damaged live monster data preserves the save rather than crashing or corrupting combat progress', async () => {
+  const { default: App } = await server.ssrLoadModule('/src/App.tsx');
+  const damaged = [
+    ['invalid monster', s => { s.currentMonster = 'monster'; }],
+    ['invalid visible name', s => { s.currentMonster.name = {}; }],
+    ['missing health', s => { delete s.currentMonster.hp; }],
+    ['invalid maximum health', s => { s.currentMonster.maxHp = 0; }],
+    ['invalid attack', s => { s.currentMonster.attack = 'invalid'; }],
+    ['invalid reward', s => { s.currentMonster.goldReward = null; }],
+    ['invalid boss flag', s => { s.currentMonster.isBoss = 'false'; }],
+    ['invalid stun', s => { s.currentMonster.stunRemaining = 'invalid'; }],
+    ['invalid poison', s => { s.currentMonster.poison = { totalDamage: 100, elapsedMs: -1 }; }],
+  ];
+  for (const [label, corrupt] of damaged) {
+    const state = createInitialState();
+    state.gold = 123;
+    state.lastOnlineTime = Date.now() - 120000;
+    corrupt(state);
+    const raw = JSON.stringify(state);
+    storage.set('idle_abyss_save', raw);
+    const session = createSaveSession();
+    assert.equal(session.loaded, null, label);
+    assert.match(renderToStaticMarkup(createElement(App)), /stored game couldn’t be loaded/, label);
+    assert.equal(session.save(tick(createInitialState())), 'unreadable', label);
+    assert.equal(storage.get('idle_abyss_save'), raw, label);
+  }
+});
+
+test('negative health before kill accounting and legacy missing monster still recover correctly', () => {
+  const state = createInitialState();
+  state.currentMonster.hp = -5;
+  const pending = roundTrip(state);
+  assert.equal(pending.currentMonster.hp, -5);
+  assert.equal(tick(pending).monstersKilled, state.monstersKilled + 1);
+  const legacy = JSON.parse(JSON.stringify(state));
+  delete legacy.currentMonster;
+  storage.set('idle_abyss_save', JSON.stringify(legacy));
+  assert.equal(createSaveSession().loaded.currentMonster, null);
+});

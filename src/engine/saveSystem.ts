@@ -87,6 +87,22 @@ function validHeroProgress(hero: unknown): boolean {
     isRecord(skill) && typeof skill.id === 'string' && isNonnegativeNumber(skill.currentCooldown));
 }
 
+// Encounter records feed the first render, offline DPS and the next combat
+// tick. Health may be negative after a lethal tap but before kill accounting.
+function validMonster(monster: unknown): boolean {
+  if (!isRecord(monster) || typeof monster.id !== 'string' ||
+      typeof monster.name !== 'string' || typeof monster.emoji !== 'string' ||
+      typeof monster.isBoss !== 'boolean' ||
+      typeof monster.hp !== 'number' || !Number.isFinite(monster.hp) ||
+      !isNonnegativeNumber(monster.maxHp) || monster.maxHp <= 0 ||
+      !['attack', 'defense', 'speed', 'goldReward', 'xpReward'].every(key =>
+        isNonnegativeNumber(monster[key]))) return false;
+  if (monster.stunRemaining !== undefined && !isNonnegativeNumber(monster.stunRemaining)) return false;
+  const poison = monster.poison;
+  return poison === undefined || (isRecord(poison) &&
+    isNonnegativeNumber(poison.totalDamage) && isNonnegativeNumber(poison.elapsedMs));
+}
+
 function restoreGame(raw: string | null): GameState | null {
   try {
     if (raw === null) return null;
@@ -112,6 +128,10 @@ function restoreGame(raw: string | null): GameState | null {
     if (Object.hasOwn(data, 'inventory') && (!Array.isArray(data.inventory) || !data.inventory.every(validEquipment))) return null;
     if (Object.hasOwn(data, 'prestigeUpgrades') && (!Array.isArray(data.prestigeUpgrades) ||
         !data.prestigeUpgrades.every(validPrestigeUpgrade))) return null;
+    // Already rewarded dying encounters are discarded below; an active
+    // encounter must be safe to resume, otherwise keep the original bytes.
+    if (data.monsterDying !== true && data.currentMonster != null &&
+        !validMonster(data.currentMonster)) return null;
     const initial = createInitialState();
 
     // Restore achievements with their condition functions
