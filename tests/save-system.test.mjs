@@ -1172,3 +1172,44 @@ test('valid inventory and equipped gear survive a full save and load, including 
   storage.set('idle_abyss_save', JSON.stringify(legacy));
   assert.deepEqual(createSaveSession().loaded.inventory, []);
 });
+
+test('damaged prestige upgrade records preserve save and display recovery instead of breaking gameplay', async () => {
+  const { default: App } = await server.ssrLoadModule('/src/App.tsx');
+  const damaged = [
+    ['missing array', s => { s.prestigeUpgrades = null; }],
+    ['null entry', s => { s.prestigeUpgrades[0] = null; }],
+    ['overflow level', s => { s.prestigeUpgrades[0].currentLevel = Infinity; }],
+    ['level above cap', s => { s.prestigeUpgrades[0].currentLevel = 51; }],
+    ['invalid multiplier', s => { s.prestigeUpgrades[0].effectPerLevel = '0.25'; }],
+    ['negative cost', s => { s.prestigeUpgrades[0].cost = -1; }],
+  ];
+  for (const [label, corrupt] of damaged) {
+    const state = createInitialState();
+    state.activeTab = 'prestige';
+    state.abyssShards = 25;
+    state.lastOnlineTime = Date.now() - 120000;
+    corrupt(state);
+    const raw = JSON.stringify(state);
+    storage.set('idle_abyss_save', raw);
+    const markup = renderToStaticMarkup(createElement(App));
+    assert.match(markup, /stored game couldn’t be loaded/, label);
+    const session = createSaveSession();
+    assert.equal(session.loaded, null, label);
+    assert.equal(session.save(tick(createInitialState())), 'unreadable', label);
+    assert.equal(storage.get('idle_abyss_save'), raw, label);
+  }
+});
+
+test('valid prestige purchases including capped upgrades and absent legacy fields reload', () => {
+  const state = createInitialState();
+  state.abyssShards = 25;
+  state.prestigeUpgrades[1].currentLevel = state.prestigeUpgrades[1].maxLevel;
+  const purchased = gameReducer(state, { type: 'BUY_PRESTIGE_UPGRADE', upgradeId: 'damage_mult' });
+  const restored = roundTrip(purchased);
+  assert.deepEqual(restored.prestigeUpgrades, purchased.prestigeUpgrades);
+  assert.equal(restored.abyssShards, 24);
+  const legacy = JSON.parse(JSON.stringify(state));
+  delete legacy.prestigeUpgrades;
+  storage.set('idle_abyss_save', JSON.stringify(legacy));
+  assert.ok(createSaveSession().loaded.prestigeUpgrades.every(upgrade => upgrade.currentLevel === 0));
+});

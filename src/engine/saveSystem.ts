@@ -54,6 +54,18 @@ function validEquipment(item: unknown): boolean {
     isRecord(item.stats) && Object.values(item.stats).every(isNonnegativeNumber);
 }
 
+// Permanent upgrades influence combat, offline income, and purchases. A
+// malformed entry must not silently reset shard spending or poison arithmetic.
+function validPrestigeUpgrade(upgrade: unknown): boolean {
+  return isRecord(upgrade) && typeof upgrade.id === 'string' && typeof upgrade.name === 'string' &&
+    typeof upgrade.description === 'string' && typeof upgrade.emoji === 'string' &&
+    typeof upgrade.effect === 'string' && isNonnegativeNumber(upgrade.effectPerLevel) &&
+    isNonnegativeNumber(upgrade.cost) && Number.isInteger(upgrade.cost) && upgrade.cost >= 1 &&
+    isNonnegativeNumber(upgrade.maxLevel) && Number.isInteger(upgrade.maxLevel) &&
+    isNonnegativeNumber(upgrade.currentLevel) && Number.isInteger(upgrade.currentLevel) &&
+    upgrade.currentLevel <= upgrade.maxLevel;
+}
+
 // The roster is used by both the first render and the combat loop. A null
 // or overflowed nested stat is not a fresh hero: keep the original save for
 // recovery rather than crashing or letting autosave persist corrupted progress.
@@ -94,6 +106,8 @@ function restoreGame(raw: string | null): GameState | null {
     }
     if (Object.hasOwn(data, 'heroes') && (!Array.isArray(data.heroes) || !data.heroes.every(validHeroProgress))) return null;
     if (Object.hasOwn(data, 'inventory') && (!Array.isArray(data.inventory) || !data.inventory.every(validEquipment))) return null;
+    if (Object.hasOwn(data, 'prestigeUpgrades') && (!Array.isArray(data.prestigeUpgrades) ||
+        !data.prestigeUpgrades.every(validPrestigeUpgrade))) return null;
     const initial = createInitialState();
 
     // Restore achievements with their condition functions
