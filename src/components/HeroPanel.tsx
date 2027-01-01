@@ -40,6 +40,8 @@ function HeroCard({ hero, state, dispatch }: { hero: Hero; state: GameState; dis
   }
 
   const stats = getHeroStats(hero, state);
+  const currentHp = Math.max(0, Math.min(stats.maxHp, hero.baseStats.hp));
+  const hpPercent = stats.maxHp > 0 ? currentHp / stats.maxHp * 100 : 0;
   const upgradeCost = getHeroUpgradeCost(hero);
   const canUpgrade = state.gold >= upgradeCost;
 
@@ -75,15 +77,32 @@ function HeroCard({ hero, state, dispatch }: { hero: Hero; state: GameState; dis
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-3 gap-1 mb-2 text-[10px]">
+      <div className="grid grid-cols-2 gap-1 mb-2 text-[10px]">
         <div className="bg-white/5 rounded px-1.5 py-0.5">
           <span className="opacity-40">ATK</span> <span className="text-ruby-400">{formatNumber(stats.attack)}</span>
         </div>
         <div className="bg-white/5 rounded px-1.5 py-0.5">
           <span className="opacity-40">DEF</span> <span className="text-soul-400">{formatNumber(stats.defense)}</span>
         </div>
-        <div className="bg-white/5 rounded px-1.5 py-0.5">
-          <span className="opacity-40">HP</span> <span className="text-emerald-400">{formatNumber(stats.maxHp)}</span>
+      </div>
+
+      {/* Current health matters for healing and low-health skills. */}
+      <div className="mb-2">
+        <div className="flex justify-between text-[10px]">
+          <span className="opacity-60">HP</span>
+          <span className="text-emerald-400">{formatNumber(currentHp)} / {formatNumber(stats.maxHp)}</span>
+        </div>
+        <div className="h-1.5 w-full rounded-full overflow-hidden bg-white/10"
+          role="meter"
+          aria-label={`${hero.name} health`}
+          aria-valuemin={0}
+          aria-valuemax={stats.maxHp}
+          aria-valuenow={currentHp}
+        >
+          <div className="h-full rounded-full" style={{
+            width: `${hpPercent}%`,
+            background: hpPercent > 50 ? '#22c55e' : hpPercent > 25 ? '#f59e0b' : '#ef4444',
+          }} />
         </div>
       </div>
 

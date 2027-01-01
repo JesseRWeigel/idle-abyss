@@ -1310,3 +1310,21 @@ test('Deathwish gains damage as the berserker loses effective HP, including equi
   assert.equal(damage(castAt(stats.maxHp / 2, true)), Math.floor(base * 1.5));
   assert.match(roundTrip(state).heroes.find(h => h.id === warrior.id).skills.find(sk => sk.id === skill.id).description, /2x/);
 });
+
+test('hero cards report current and maximum effective HP, including when a wounded berserker is on standby', async () => {
+  let state = createInitialState();
+  state.gold = 100000;
+  state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'berserker' });
+  const warrior = state.heroes.find(hero => hero.id === 'berserker');
+  warrior.equipment.armor = { id: 'health-fixture', name: 'Test Armor', slot: 'armor', rarity: 'common', level: 1, emoji: '🛡️', stats: { hp: 100 } };
+  const max = getHeroStats(warrior, state).maxHp;
+  warrior.baseStats.hp = max / 2;
+  state = gameReducer(state, { type: 'SET_ACTIVE_HERO', heroId: 'berserker', active: false });
+  const { HeroPanel } = await server.ssrLoadModule('/src/components/HeroPanel.tsx');
+  const markup = renderToStaticMarkup(createElement(HeroPanel, { state, dispatch() {} }));
+  assert.match(markup, new RegExp('aria-label="' + warrior.name + ' health"'));
+  assert.match(markup, new RegExp('aria-valuemax="' + max + '"'));
+  assert.match(markup, new RegExp('aria-valuenow="' + max / 2 + '"'));
+  assert.match(markup, new RegExp('>' + max / 2 + ' / ' + max + '<'));
+  assert.equal(state.heroes.find(h => h.id === 'berserker').baseStats.hp, max / 2);
+});
