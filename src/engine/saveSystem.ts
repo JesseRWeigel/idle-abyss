@@ -1,6 +1,6 @@
 import { GameState } from './types';
 import { createInitialState } from './gameEngine';
-import { ASSASSINATE_DESCRIPTION, BLOOD_FRENZY_DESCRIPTION } from '../data/heroes';
+import { ASSASSINATE_DESCRIPTION, BLOOD_FRENZY_DESCRIPTION, DEATHWISH_DESCRIPTION } from '../data/heroes';
 import { createAchievements } from '../data/achievements';
 
 const SAVE_KEY = 'idle_abyss_save';
@@ -158,6 +158,7 @@ function restoreGame(raw: string | null): GameState | null {
       heroes: (data.heroes as GameState['heroes'] | undefined ?? initial.heroes).map(hero =>
         hero.id === 'berserker' || hero.id === 'shadow' ? { ...hero, skills: hero.skills.map(skill =>
           hero.id === 'berserker' && skill.id === 'frenzy' ? { ...skill, description: BLOOD_FRENZY_DESCRIPTION } :
+            hero.id === 'berserker' && skill.id === 'deathwish' ? { ...skill, description: DEATHWISH_DESCRIPTION } :
             hero.id === 'shadow' && skill.id === 'assassinate' ? { ...skill, description: ASSASSINATE_DESCRIPTION } : skill
         ) } : hero
       ),
