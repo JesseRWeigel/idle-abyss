@@ -1023,7 +1023,7 @@ test('Assassinate delivers fivefold damage to enemies at or below 25% HP, with a
   state = gameReducer(state, { type: 'UNLOCK_HERO', heroId: 'shadow' });
   const rogue = state.heroes.find(h => h.id === 'shadow');
   rogue.level = 15;
-  rogue.equipment.weapon = { id: 'fixture', name: 'Test Sword', slot: 'weapon', rarity: 'common', stats: { attack: 15 } };
+  rogue.equipment.weapon = { id: 'fixture', name: 'Test Sword', slot: 'weapon', rarity: 'common', level: 1, emoji: '⚔️', stats: { attack: 15 } };
   const skill = rogue.skills.find(sk => sk.id === 'assassinate');
   const attack = getHeroStats(rogue, state).attack;
   const expected = Math.floor(skill.damage * attack / 15);
@@ -1124,4 +1124,51 @@ test('a damaged saved hero roster cannot crash combat or overwrite the recoverab
     assert.equal(session.save(activeGame), 'unreadable', label);
     assert.equal(storage.get('idle_abyss_save'), raw, label);
   }
+});
+
+test('damaged stored gear is preserved and shows the recovery warning instead of crashing the app', async () => {
+  const { default: App } = await server.ssrLoadModule('/src/App.tsx');
+  const item = { id: 'fixture-gear', name: 'Iron Blade', emoji: '⚔️', slot: 'weapon', rarity: 'common', level: 1, stats: { attack: 15 } };
+  const damaged = [
+    ['inventory not a list', s => { s.inventory = null; }],
+    ['null inventory entry', s => { s.inventory = [null]; }],
+    ['missing inventory stats', s => { s.inventory = [{ ...item, stats: null }]; }],
+    ['invalid equipped stats', s => { s.heroes[0].equipment.weapon = { ...item, stats: null }; }],
+    ['string stat', s => { s.heroes[0].equipment.weapon = { ...item, stats: { attack: '15' } }; }],
+    ['invalid rarity', s => { s.inventory = [{ ...item, rarity: 'unknown' }]; }],
+    ['wrong equipped slot', s => { s.heroes[0].equipment.armor = item; }],
+  ];
+  for (const [label, corrupt] of damaged) {
+    const state = createInitialState();
+    state.gold = 123;
+    state.activeTab = 'upgrades';
+    state.lastOnlineTime = Date.now() - 120000;
+    corrupt(state);
+    const raw = JSON.stringify(state);
+    storage.set('idle_abyss_save', raw);
+    const markup = renderToStaticMarkup(createElement(App));
+    assert.match(markup, /stored game couldn’t be loaded/, label);
+    const session = createSaveSession();
+    assert.equal(session.loaded, null, label);
+    assert.equal(session.save(gameReducer(createInitialState(), { type: 'TICK', dt: 100 })), 'unreadable', label);
+    assert.equal(storage.get('idle_abyss_save'), raw, label);
+  }
+});
+
+test('valid inventory and equipped gear survive a full save and load, including sparse stat bags', () => {
+  const state = createInitialState();
+  const item = { id: 'fixture-gear', name: 'Iron Blade', emoji: '⚔️', slot: 'weapon', rarity: 'common', level: 1, stats: { attack: 15 } };
+  state.inventory = [item];
+  state.heroes[0].equipment.accessory = { ...item, id: 'fixture-charm', slot: 'accessory', rarity: 'rare', stats: { critChance: 0.05 } };
+  const restored = roundTrip(state);
+  assert.deepEqual(restored.inventory, state.inventory);
+  assert.deepEqual(restored.heroes[0].equipment, state.heroes[0].equipment);
+  const equipped = gameReducer(restored, { type: 'EQUIP_ITEM', heroId: 'knight', itemId: item.id });
+  assert.equal(equipped.inventory.length, 0);
+  assert.equal(getHeroStats(equipped.heroes[0], equipped).attack, getHeroStats(restored.heroes[0], restored).attack + 15);
+  // Old saves which have no inventory field at all retain their default empty inventory.
+  const legacy = JSON.parse(JSON.stringify(state));
+  delete legacy.inventory;
+  storage.set('idle_abyss_save', JSON.stringify(legacy));
+  assert.deepEqual(createSaveSession().loaded.inventory, []);
 });
