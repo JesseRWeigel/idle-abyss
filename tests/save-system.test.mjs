@@ -1344,3 +1344,34 @@ test('hero skill cards identify locked, cooling down and waiting skills without 
   assert.match(markup, /<span[^>]*>Cleave<\/span>.*?<span[^>]*>🔒 Lv10<\/span>/);
   assert.match(markup, /aria-pressed="true" aria-label="Sir Aldric active in party"/);
 });
+
+test('a roster achievement is earned when the last hero unlocks, even during a death animation before prestige', () => {
+  const state = bossAtFloor(10);
+  state.monsterDying = true;
+  state.bossesKilled = 9;
+  state.gold = 50000;
+  const last = state.heroes.at(-1);
+  for (const hero of state.heroes.slice(0, -1)) hero.unlocked = true;
+  state.achievements.find(a => a.id === 'heroes_all').unlocked = false;
+  const unlocked = gameReducer(state, { type: 'UNLOCK_HERO', heroId: last.id });
+  assert.equal(unlocked.achievements.find(a => a.id === 'heroes_all').unlocked, true);
+  assert.equal(unlocked.abyssShards, 15);
+  const reset = gameReducer(unlocked, { type: 'PRESTIGE' });
+  assert.equal(reset.abyssShards, 16);
+  assert.equal(reset.achievements.find(a => a.id === 'heroes_all').unlocked, true);
+  assert.equal(tick(roundTrip(reset)).abyssShards, 16);
+});
+
+test('both single and bulk hero upgrades award an achieved level milestone before the next tick', () => {
+  for (const type of ['UPGRADE_HERO', 'BUY_MAX_HERO_LEVELS']) {
+    const state = createInitialState();
+    const hero = state.heroes[0];
+    hero.level = 9;
+    state.gold = 100;
+    const upgraded = gameReducer(state, { type, heroId: hero.id });
+    assert.ok(upgraded.heroes[0].level >= 10);
+    assert.equal(upgraded.achievements.find(a => a.id === 'hero_lv10').unlocked, true);
+    assert.equal(upgraded.totalGold, 500);
+    assert.equal(tick(roundTrip(upgraded)).totalGold, 500);
+  }
+});
