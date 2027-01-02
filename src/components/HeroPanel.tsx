@@ -70,6 +70,8 @@ function HeroCard({ hero, state, dispatch }: { hero: Hero; state: GameState; dis
               ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
               : 'bg-white/5 text-white/30 border border-white/10'
           }`}
+          aria-pressed={isActive}
+          aria-label={`${hero.name} active in party`}
           onClick={() => dispatch({ type: 'SET_ACTIVE_HERO', heroId: hero.id, active: !isActive })}
         >
           {isActive ? '✓' : '○'}
@@ -125,10 +127,16 @@ function HeroCard({ hero, state, dispatch }: { hero: Hero; state: GameState; dis
         {hero.skills.map(skill => {
           const available = hero.level >= skill.unlockLevel && skill.currentCooldown <= 0 && hasLivingMonster(state);
           const locked = hero.level < skill.unlockLevel;
+          const status = locked ? 'unlock at level ' + skill.unlockLevel
+            : skill.currentCooldown > 0 ? Math.ceil(skill.currentCooldown) + 's cooldown'
+              : !hasLivingMonster(state) ? 'waiting for enemy' : 'ready';
+          const shortStatus = locked ? '🔒 Lv' + skill.unlockLevel
+            : skill.currentCooldown > 0 ? Math.ceil(skill.currentCooldown) + 's'
+              : !available ? 'Waiting' : 'Ready';
           return (
             <button
               key={skill.id}
-              className={`flex-1 py-1 rounded text-[9px] transition-all ${
+              className={`flex-1 min-w-0 px-1 py-1 rounded text-[10px] transition-all ${
                 locked
                   ? 'bg-white/5 text-white/15 cursor-not-allowed'
                   : available
@@ -137,9 +145,11 @@ function HeroCard({ hero, state, dispatch }: { hero: Hero; state: GameState; dis
               }`}
               onClick={() => available && dispatch({ type: 'USE_SKILL', heroId: hero.id, skillId: skill.id })}
               disabled={!available}
-              title={`${skill.name}: ${skill.description}${locked ? ` (Unlock at Lv.${skill.unlockLevel})` : !hasLivingMonster(state) ? ' (Waiting for next enemy)' : ''}`}
+              aria-label={`${skill.name}: ${status}`}
+              title={`${skill.name}: ${skill.description} (${status})`}
             >
-              {locked ? `🔒 Lv${skill.unlockLevel}` : skill.currentCooldown > 0 ? `${Math.ceil(skill.currentCooldown)}s` : skill.name}
+              <span className="block break-words">{skill.name}</span>
+              <span className="block text-[9px]">{shortStatus}</span>
             </button>
           );
         })}

@@ -1328,3 +1328,19 @@ test('hero cards report current and maximum effective HP, including when a wound
   assert.match(markup, new RegExp('>' + max / 2 + ' / ' + max + '<'));
   assert.equal(state.heroes.find(h => h.id === 'berserker').baseStats.hp, max / 2);
 });
+
+test('hero skill cards identify locked, cooling down and waiting skills without a hover tooltip', async () => {
+  const { HeroPanel } = await server.ssrLoadModule('/src/components/HeroPanel.tsx');
+  const state = createInitialState();
+  const knight = state.heroes[0];
+  knight.level = 5;
+  knight.skills.find(skill => skill.id === 'shield_bash').currentCooldown = 3.7;
+  state.currentMonster = null;
+  const markup = renderToStaticMarkup(createElement(HeroPanel, { state, dispatch() {} }));
+  assert.match(markup, /aria-label="Shield Bash: 4s cooldown"/);
+  assert.match(markup, /aria-label="War Cry: waiting for enemy"/);
+  assert.match(markup, /aria-label="Cleave: unlock at level 10"/);
+  assert.match(markup, /<span[^>]*>Shield Bash<\/span>.*?<span[^>]*>4s<\/span>/);
+  assert.match(markup, /<span[^>]*>Cleave<\/span>.*?<span[^>]*>🔒 Lv10<\/span>/);
+  assert.match(markup, /aria-pressed="true" aria-label="Sir Aldric active in party"/);
+});
