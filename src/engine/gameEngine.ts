@@ -13,6 +13,26 @@ function addLog(state: GameState, text: string, type: CombatLog['type']): void {
   if (state.combatLog.length > 50) state.combatLog.length = 50;
 }
 
+// Award progression milestones in the same transition that earns them,
+// so a prestige reset cannot erase an unrecorded hero or roster milestone.
+function awardAchievements(s: GameState, matches: (id: string) => boolean = () => true): void {
+  for (const achievement of s.achievements) {
+    if (matches(achievement.id) && !achievement.unlocked && achievement.condition(s)) {
+      achievement.unlocked = true;
+      if (achievement.reward.type === 'gold') {
+        s.gold += achievement.reward.amount;
+        s.totalGold += achievement.reward.amount;
+      } else if (achievement.reward.type === 'shards') {
+        s.abyssShards += achievement.reward.amount;
+        s.totalAbyssShards += achievement.reward.amount;
+      }
+      s.notifications.push(`🏆 Achievement: ${achievement.name}!`);
+      addLog(s, `🏆 Achievement unlocked: ${achievement.name}!`, 'loot');
+      s.events.push('achievement');
+    }
+  }
+}
+
 function getHeroEffectiveStats(hero: Hero, prestigeUpgrades: GameState['prestigeUpgrades'], attackMultiplier = 1, defenseMultiplier = 1) {
   const dmgMult = getPrestigeMultiplier(prestigeUpgrades, 'damage');
   const hpMult = getPrestigeMultiplier(prestigeUpgrades, 'hp');
@@ -394,22 +414,7 @@ function reduceGame(state: GameState, action: GameAction): GameState {
         });
       }
 
-      // Check achievements
-      for (const achievement of s.achievements) {
-        if (!achievement.unlocked && achievement.condition(s)) {
-          achievement.unlocked = true;
-          if (achievement.reward.type === 'gold') {
-            s.gold += achievement.reward.amount;
-            s.totalGold += achievement.reward.amount;
-          } else if (achievement.reward.type === 'shards') {
-            s.abyssShards += achievement.reward.amount;
-            s.totalAbyssShards += achievement.reward.amount;
-          }
-          s.notifications.push(`🏆 Achievement: ${achievement.name}!`);
-          addLog(s, `🏆 Achievement unlocked: ${achievement.name}!`, 'loot');
-          s.events.push('achievement');
-        }
-      }
+      awardAchievements(s);
 
       return s;
     }
@@ -447,6 +452,7 @@ function reduceGame(state: GameState, action: GameAction): GameState {
       hero.baseStats.hp = getHeroStats(hero, s).maxHp;
       hero.baseStats.attack = Math.floor(hero.baseStats.attack * 1.08);
       hero.baseStats.defense = Math.floor(hero.baseStats.defense * 1.06);
+      awardAchievements(s, id => id.startsWith('hero_lv'));
 
       return s;
     }
@@ -464,6 +470,7 @@ function reduceGame(state: GameState, action: GameAction): GameState {
       s.activeHeroIds.push(hero.id);
       addLog(s, `🎉 ${hero.name} has joined your party!`, 'loot');
       s.notifications.push(`🎉 ${hero.name} unlocked!`);
+      awardAchievements(s, id => id.startsWith('heroes_'));
 
       return s;
     }
@@ -566,6 +573,7 @@ function reduceGame(state: GameState, action: GameAction): GameState {
         bought++;
         if (bought >= 1000) break; // Safety cap
       }
+      if (bought > 0) awardAchievements(s, id => id.startsWith('hero_lv'));
       return s;
     }
 
