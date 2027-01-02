@@ -65,6 +65,16 @@ function xpForLevel(level: number): number {
   return Math.floor(100 * Math.pow(1.2, level - 1));
 }
 
+// Experience and purchased levels share the same permanent stat growth.
+function levelUpHero(hero: Hero, state: GameState): void {
+  hero.level++;
+  hero.xpToNext = xpForLevel(hero.level);
+  hero.baseStats.maxHp = Math.floor(hero.baseStats.maxHp * 1.12);
+  hero.baseStats.hp = getHeroStats(hero, state).maxHp;
+  hero.baseStats.attack = Math.floor(hero.baseStats.attack * 1.08);
+  hero.baseStats.defense = Math.floor(hero.baseStats.defense * 1.06);
+}
+
 function heroUpgradeCost(hero: Hero): number {
   return Math.floor(10 * Math.pow(1.25, hero.level - 1));
 }
@@ -355,10 +365,7 @@ function reduceGame(state: GameState, action: GameAction): GameState {
           hero.xp += Math.floor(xpEarned / activeHeroes.length);
           while (hero.xp >= hero.xpToNext) {
             hero.xp -= hero.xpToNext;
-            hero.level++;
-            hero.xpToNext = xpForLevel(hero.level);
-            hero.baseStats.maxHp = Math.floor(hero.baseStats.maxHp * 1.12);
-            hero.baseStats.hp = getHeroStats(hero, s).maxHp;
+            levelUpHero(hero, s);
             addLog(s, `⬆️ ${hero.name} reached level ${hero.level}!`, 'level');
             s.events.push('levelUp');
           }
@@ -446,12 +453,7 @@ function reduceGame(state: GameState, action: GameAction): GameState {
       if (s.gold < cost) return s;
 
       s.gold -= cost;
-      hero.level++;
-      hero.xpToNext = xpForLevel(hero.level);
-      hero.baseStats.maxHp = Math.floor(hero.baseStats.maxHp * 1.12);
-      hero.baseStats.hp = getHeroStats(hero, s).maxHp;
-      hero.baseStats.attack = Math.floor(hero.baseStats.attack * 1.08);
-      hero.baseStats.defense = Math.floor(hero.baseStats.defense * 1.06);
+      levelUpHero(hero, s);
       awardAchievements(s, id => id.startsWith('hero_lv'));
 
       return s;
@@ -564,12 +566,7 @@ function reduceGame(state: GameState, action: GameAction): GameState {
         const cost = heroUpgradeCost(hero);
         if (s.gold < cost) break;
         s.gold -= cost;
-        hero.level++;
-        hero.xpToNext = xpForLevel(hero.level);
-        hero.baseStats.maxHp = Math.floor(hero.baseStats.maxHp * 1.12);
-        hero.baseStats.hp = getHeroStats(hero, s).maxHp;
-        hero.baseStats.attack = Math.floor(hero.baseStats.attack * 1.08);
-        hero.baseStats.defense = Math.floor(hero.baseStats.defense * 1.06);
+        levelUpHero(hero, s);
         bought++;
         if (bought >= 1000) break; // Safety cap
       }

@@ -1408,3 +1408,24 @@ test('valid saved skills retain live cooldown and optional effects', () => {
   assert.deepEqual(restored.heroes[0].skills, knight.skills);
   assert.ok(Number.isFinite(gameReducer(restored, { type: 'TICK', dt: 100 }).dps));
 });
+
+test('experience levels and paid levels grant identical permanent stats', () => {
+  const starting = createInitialState();
+  starting.heroes[0].baseStats.defense = 40; // Make percentage growth visible after flooring.
+  starting.gold = 1000;
+  const earned = tick({
+    ...starting,
+    currentMonster: { ...starting.currentMonster, hp: 0, xpReward: 220 },
+  });
+  let purchased = starting;
+  for (let i = 0; i < 2; i++) {
+    purchased = gameReducer(purchased, { type: 'UPGRADE_HERO', heroId: 'knight' });
+  }
+  assert.equal(earned.heroes[0].level, 3);
+  assert.equal(purchased.heroes[0].level, 3);
+  assert.equal(earned.heroes[0].xp, 0);
+  assert.equal(earned.heroes[0].xpToNext, purchased.heroes[0].xpToNext);
+  assert.deepEqual(earned.heroes[0].baseStats, purchased.heroes[0].baseStats);
+  assert.deepEqual(getHeroStats(earned.heroes[0], earned), getHeroStats(purchased.heroes[0], purchased));
+  assert.deepEqual(roundTrip(earned).heroes[0].baseStats, purchased.heroes[0].baseStats);
+});
