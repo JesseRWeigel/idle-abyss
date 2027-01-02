@@ -1375,3 +1375,36 @@ test('both single and bulk hero upgrades award an achieved level milestone befor
     assert.equal(tick(roundTrip(upgraded)).totalGold, 500);
   }
 });
+
+test('malformed saved skill mechanics cannot poison combat arithmetic or overwrite recoverable progress', () => {
+  const corruptions = [
+    ['non-numeric damage', skill => { skill.damage = 'bad damage'; }],
+    ['negative cooldown', skill => { skill.cooldown = -5; }],
+    ['invalid unlock level', skill => { skill.unlockLevel = null; }],
+    ['non-numeric effect', skill => { skill.effectValue = 'not a multiplier'; }],
+    ['unrecognized effect', skill => { skill.effect = 'unknown'; }],
+  ];
+  for (const [label, corrupt] of corruptions) {
+    const state = createInitialState();
+    state.gold = 456;
+    state.heroes[0].level = 5;
+    corrupt(state.heroes[0].skills[1]);
+    const raw = JSON.stringify(state);
+    storage.set('idle_abyss_save', raw);
+    const session = createSaveSession();
+    assert.equal(session.initialStatus, 'unreadable', label);
+    assert.equal(session.loaded, null, label);
+    assert.equal(session.save(createInitialState()), 'unreadable', label);
+    assert.equal(storage.get('idle_abyss_save'), raw, label);
+  }
+});
+
+test('valid saved skills retain live cooldown and optional effects', () => {
+  const state = createInitialState();
+  const knight = state.heroes[0];
+  knight.level = 10;
+  knight.skills[1].currentCooldown = 13;
+  const restored = roundTrip(state);
+  assert.deepEqual(restored.heroes[0].skills, knight.skills);
+  assert.ok(Number.isFinite(gameReducer(restored, { type: 'TICK', dt: 100 }).dps));
+});

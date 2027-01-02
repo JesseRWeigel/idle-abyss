@@ -84,7 +84,14 @@ function validHeroProgress(hero: unknown): boolean {
       (isRecord(item) && item.slot === slot && validEquipment(item));
   })) return false;
   return hero.skills.every(skill =>
-    isRecord(skill) && typeof skill.id === 'string' && isNonnegativeNumber(skill.currentCooldown));
+    isRecord(skill) && typeof skill.id === 'string' &&
+    typeof skill.name === 'string' && typeof skill.description === 'string' &&
+    isNonnegativeNumber(skill.currentCooldown) &&
+    isNonnegativeNumber(skill.cooldown) && skill.cooldown > 0 &&
+    isNonnegativeNumber(skill.damage) &&
+    isNonnegativeNumber(skill.unlockLevel) && Number.isInteger(skill.unlockLevel) && skill.unlockLevel >= 1 &&
+    (skill.effect === undefined || ['heal', 'buff_attack', 'buff_defense', 'aoe', 'stun'].some(effect => effect === skill.effect)) &&
+    (skill.effectValue === undefined || isNonnegativeNumber(skill.effectValue)));
 }
 
 // Encounter records feed the first render, offline DPS and the next combat
