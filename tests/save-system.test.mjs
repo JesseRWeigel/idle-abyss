@@ -1429,3 +1429,37 @@ test('experience levels and paid levels grant identical permanent stats', () => 
   assert.deepEqual(getHeroStats(earned.heroes[0], earned), getHeroStats(purchased.heroes[0], purchased));
   assert.deepEqual(roundTrip(earned).heroes[0].baseStats, purchased.heroes[0].baseStats);
 });
+
+test('Buy Max reinvests earned hero milestone gold just like repeated single level purchases', () => {
+  for (const startLevel of [9, 24]) {
+    for (const alreadyUnlocked of [false, true]) {
+      const start = createInitialState();
+      const hero = start.heroes[0];
+      const milestone = 'hero_lv' + (startLevel + 1);
+      hero.level = startLevel;
+      start.gold = Math.floor(10 * Math.pow(1.25, startLevel - 1));
+      for (const achievement of start.achievements) {
+        achievement.unlocked = achievement.condition(start);
+        if (achievement.id === milestone) achievement.unlocked = alreadyUnlocked;
+      }
+
+      let sequential = start;
+      let purchases = 0;
+      while (true) {
+        const upgraded = gameReducer(sequential, { type: 'UPGRADE_HERO', heroId: hero.id });
+        if (upgraded.heroes[0].level === sequential.heroes[0].level) break;
+        sequential = upgraded;
+        assert.ok(++purchases < 1000);
+      }
+
+      const bulk = gameReducer(start, { type: 'BUY_MAX_HERO_LEVELS', heroId: hero.id });
+      assert.equal(bulk.heroes[0].level, sequential.heroes[0].level, milestone);
+      assert.deepEqual(bulk.heroes[0], sequential.heroes[0]);
+      assert.equal(bulk.gold, sequential.gold);
+      assert.equal(bulk.totalGold, sequential.totalGold);
+      assert.equal(bulk.achievements.find(a => a.id === milestone).unlocked, true);
+      assert.ok(bulk.gold < Math.floor(10 * Math.pow(1.25, bulk.heroes[0].level - 1)));
+      assert.equal(roundTrip(bulk).gold, bulk.gold);
+    }
+  }
+});

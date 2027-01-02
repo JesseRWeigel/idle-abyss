@@ -567,10 +567,12 @@ function reduceGame(state: GameState, action: GameAction): GameState {
         if (s.gold < cost) break;
         s.gold -= cost;
         levelUpHero(hero, s);
+        // Milestone gold is immediately spendable, as with a single upgrade.
+        // Buy Max should not stop while that newly earned gold funds more levels.
+        awardAchievements(s, id => id.startsWith('hero_lv'));
         bought++;
         if (bought >= 1000) break; // Safety cap
       }
-      if (bought > 0) awardAchievements(s, id => id.startsWith('hero_lv'));
       return s;
     }
 
